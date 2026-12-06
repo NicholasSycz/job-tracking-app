@@ -7,6 +7,7 @@ import SourceAttributionCard from './analytics/SourceAttributionCard';
 import RecruitingServicesCard from './analytics/RecruitingServicesCard';
 import ConversionFunnelCard from './analytics/ConversionFunnelCard';
 import ReportGeneratorCard from './analytics/ReportGeneratorCard';
+import SalaryInsightsCard from './analytics/SalaryInsightsCard';
 
 interface Props {
   applications: JobApplication[];
@@ -20,6 +21,7 @@ const AnalyticsView: React.FC<Props> = ({ applications }) => (
       <ActivityTimelineCard applications={applications} />
     </div>
 
+    <SalaryInsightsCard applications={applications} />
     <SourceAttributionCard applications={applications} />
     <RecruitingServicesCard applications={applications} />
     <ConversionFunnelCard applications={applications} />

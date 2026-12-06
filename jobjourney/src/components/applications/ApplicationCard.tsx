@@ -15,6 +15,7 @@ import {
 
 import { JobApplication } from "../../types";
 import { StatusBadge } from "../DashboardView";
+import { formatSalary } from "../../utils/salary";
 
 interface Props {
   job: JobApplication;
@@ -46,6 +47,7 @@ const ApplicationCard: React.FC<Props> = ({
     : "Only the creator or an owner can modify this application";
 
   const appliedDate = new Date(`${job.dateApplied.slice(0, 10)}T00:00:00`);
+  const salaryLabel = formatSalary(job);
   let postingUrl: string | undefined;
   try {
     const url = new URL(job.link || "");
@@ -150,10 +152,10 @@ const ApplicationCard: React.FC<Props> = ({
             <MapPin size={14} className="shrink-0 text-slate-400" />
             <span className="break-words [overflow-wrap:anywhere]">{job.location}</span>
           </div>}
-          {job.salary && (
+          {(salaryLabel || job.salary) && (
             <div className="flex min-w-0 items-center gap-1.5">
               <DollarSign size={14} className="shrink-0 text-slate-400" />
-              <span className="break-words [overflow-wrap:anywhere]">{job.salary}</span>
+              <span className="break-words [overflow-wrap:anywhere]" title={job.salary}>{salaryLabel ?? job.salary}</span>
             </div>
           )}
           <div className="flex items-center gap-1.5">
