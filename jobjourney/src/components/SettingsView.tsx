@@ -55,7 +55,7 @@ const SettingsView: React.FC<Props> = ({
     <RecruitingServicesSection userSettings={userSettings} onUpdateSettings={onUpdateSettings} />
     <InterviewTypesSection userSettings={userSettings} onUpdateSettings={onUpdateSettings} />
 
-    <NotificationsSection />
+    <NotificationsSection userId={user.id} />
     <SecuritySection />
     <DangerZoneSection />
   </div>

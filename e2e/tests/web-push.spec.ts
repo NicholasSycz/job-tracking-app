@@ -42,6 +42,11 @@ async function setup(page: Page, options: { enabled?: boolean; denied?: boolean;
     const path = new URL(route.request().url()).pathname;
     const method = route.request().method();
     if (path === '/auth/me') return route.fulfill({ json: { user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }, tenantId: 'test-workspace', role: 'owner' } });
+    if (path === '/auth/login') {
+      const { email } = route.request().postDataJSON();
+      const id = email === 'test@example.com' ? 'test-user' : 'other-user';
+      return route.fulfill({ json: { token: 'test-token', user: { id, name: id, email }, tenantId: 'test-workspace', role: 'owner' } });
+    }
     if (path === '/api/notifications/config') return route.fulfill({ json: state });
     if (path === '/api/notifications/preferences') {
       state.preferences = route.request().postDataJSON();
@@ -102,6 +107,54 @@ test('removes this device before clearing credentials on logout', async ({ page 
   expect(state.removedWithAuth).toBe(true);
   expect(state.endpoints).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem('auth_token'))).toBeNull();
+});
+
+async function signOutAndBackIn(page: Page, email: string) {
+  await page.locator('aside').getByRole('button', { name: 'Sign Out', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign Out', exact: true }).last().click();
+  await page.getByPlaceholder('name@company.com').fill(email);
+  await page.getByPlaceholder('••••••••').fill('password123');
+  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+  await expect(page.getByText('0 / 25', { exact: true })).toBeVisible();
+}
+
+test('pauses notifications on sign-out and resumes them when the same account signs back in', async ({ page }) => {
+  const state = await setup(page);
+  await page.getByRole('button', { name: 'Enable on this device', exact: true }).click();
+  await expect(page.getByText('Notifications are enabled on this device.', { exact: true })).toBeVisible();
+
+  await page.locator('aside').getByRole('button', { name: 'Sign Out', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign Out', exact: true }).last().click();
+  await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible();
+  expect(state.endpoints).toEqual([]);
+
+  await page.getByPlaceholder('name@company.com').fill('test@example.com');
+  await page.getByPlaceholder('••••••••').fill('password123');
+  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+  await expect.poll(() => state.endpoints).toEqual([endpoint]);
+  await page.locator('aside').getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByText('Notifications are enabled on this device.', { exact: true })).toBeVisible();
+});
+
+test('does not resume notifications for a different account on the same device', async ({ page }) => {
+  const state = await setup(page);
+  await page.getByRole('button', { name: 'Enable on this device', exact: true }).click();
+  await expect(page.getByText('Notifications are enabled on this device.', { exact: true })).toBeVisible();
+
+  await signOutAndBackIn(page, 'other@example.com');
+  await page.waitForTimeout(500);
+  expect(state.endpoints).toEqual([]);
+});
+
+test('stays off after sign-in when the device was disabled in Settings', async ({ page }) => {
+  const state = await setup(page);
+  await page.getByRole('button', { name: 'Enable on this device', exact: true }).click();
+  await page.getByRole('button', { name: 'Disable on this device', exact: true }).click();
+  await expect(page.getByText('Notifications are off on this device.', { exact: true })).toBeVisible();
+
+  await signOutAndBackIn(page, 'test@example.com');
+  await page.waitForTimeout(500);
+  expect(state.endpoints).toEqual([]);
 });
 
 test('saves shared-workspace job alert preferences independently from reminders', async ({ page }) => {

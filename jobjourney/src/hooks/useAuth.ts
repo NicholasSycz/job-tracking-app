@@ -4,11 +4,16 @@ import { AuthUser } from "../types";
 import { apiService } from "../services/apiService";
 import { useToast } from "../contexts/ToastContext";
 import { API_BASE_URL } from "../config";
-import { disablePush } from "../services/webPush";
+import { pausePush, resumePush } from "../services/webPush";
 
 interface UseAuthOptions {
   /** Runs once the user is authenticated, to fetch their data. Must not reject. */
   onAuthenticated: () => Promise<void>;
+}
+
+// Best effort: a failure here just leaves notifications off until re-enabled in Settings.
+function resumeNotifications(userId: string) {
+  resumePush(userId).catch((err) => console.warn("Couldn't resume notifications on this device:", err));
 }
 
 /** Owns the session: restore on mount, OAuth callback, invite tokens, login/logout. */
@@ -76,12 +81,13 @@ export function useAuth({ onAuthenticated }: UseAuthOptions) {
       } finally {
         setIsLoading(false);
       }
+      if (active.current) resumeNotifications(authenticatedUser.id);
     },
     [pendingInviteToken, acceptInviteToken]
   );
 
   const logout = useCallback(async () => {
-    await disablePush();
+    await pausePush();
     localStorage.removeItem("auth_token");
     localStorage.removeItem("tenant_id");
     setUser(null);
@@ -152,6 +158,7 @@ export function useAuth({ onAuthenticated }: UseAuthOptions) {
 
         if (cancelled) return;
         await onAuthenticatedRef.current();
+        if (!cancelled) resumeNotifications(data.user.id);
       } catch (err) {
         if (cancelled) return;
         console.error("Failed to restore session:", err);

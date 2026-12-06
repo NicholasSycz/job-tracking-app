@@ -6,7 +6,7 @@ import { currentPushSubscription, disablePush, enablePush, pushUnavailableReason
 import { useToast } from '../../contexts/ToastContext';
 import SettingsSection from './SettingsSection';
 
-const NotificationsSection: React.FC = () => {
+const NotificationsSection: React.FC<{ userId: string }> = ({ userId }) => {
   const { showSuccess, showError } = useToast();
   const [config, setConfig] = useState<WebPushConfig | null>(null);
   const [endpoint, setEndpoint] = useState<string | null>(null);
@@ -30,11 +30,11 @@ const NotificationsSection: React.FC = () => {
     setBusy(true);
     try {
       if (endpoint) {
-        await disablePush();
+        await disablePush(userId);
         setEndpoint(null);
         showSuccess('Notifications disabled', 'This device will no longer receive notifications.');
       } else if (config?.publicKey) {
-        const subscription = await enablePush(config.publicKey);
+        const subscription = await enablePush(config.publicKey, userId);
         setEndpoint(subscription.endpoint);
         showSuccess('Notifications enabled', 'JobJourney can now send notifications to this device.');
       }
@@ -97,7 +97,7 @@ const NotificationsSection: React.FC = () => {
                   <Send size={16} /> Send test notification
                 </button>}
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Enable each phone separately. Job-added and job-updated alerts cover your shared workspaces. Follow-up and interview reminders are for applications you created. Signing out turns off notifications on this device.</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Enable each phone separately. Job-added and job-updated alerts cover your shared workspaces. Follow-up and interview reminders are for applications you created. Signing out pauses notifications on this device; they turn back on when you sign in again.</p>
             </div>
             <div className="border-t border-slate-100 dark:border-slate-800 pt-2">
               {([
