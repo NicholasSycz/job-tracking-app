@@ -51,6 +51,24 @@ export interface JobApplication {
   recruitingService?: string;
 }
 
+/** A past job search whose applications are filed away from the main views. */
+export interface JobSearchArchive {
+  id: string;
+  name: string;
+  notes?: string;
+  startDate: string;  // YYYY-MM-DD, inclusive
+  endDate: string;    // YYYY-MM-DD, inclusive
+  createdAt: string;
+  jobCount: number;
+}
+
+export interface JobSearchArchiveCreateInput {
+  name: string;
+  notes?: string;
+  startDate: string;
+  endDate: string;
+}
+
 export type TenantRole = 'owner' | 'member';
 
 export type JobApplicationCreateInput = Omit<JobApplication, 'id' | 'createdByUserId'>;

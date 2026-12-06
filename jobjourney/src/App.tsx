@@ -160,6 +160,13 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
 
   const openImportModal = useCallback(() => setIsImportModalOpen(true), []);
 
+  const refreshApplications = useCallback(() => {
+    loadApplications().catch((err) => {
+      console.error("Failed to reload applications", err);
+      showError("Refresh Failed", "Your applications couldn't be reloaded. Please refresh.");
+    });
+  }, [loadApplications, showError]);
+
   if (!user) {
     return <LoginView onLogin={login} inviteToken={pendingInviteToken} initialResetToken={resetToken} />;
   }
@@ -241,6 +248,7 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
                   onUpdateGoalMet={updateGoalMet}
                   userSettings={userSettings}
                   onUpdateSettings={setUserSettings}
+                  onArchiveChange={refreshApplications}
                 />
               )}
             </>

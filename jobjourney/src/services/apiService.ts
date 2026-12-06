@@ -1,6 +1,8 @@
 import {
   JobApplication,
   JobApplicationCreateInput,
+  JobSearchArchive,
+  JobSearchArchiveCreateInput,
   MonthlyGoal,
   TenantMember,
   TenantInvite,
@@ -197,6 +199,46 @@ export const apiService = {
       method: "POST",
       body: { applications },
       fallback: "Failed to import applications",
+    });
+  },
+
+  // Job search archives
+  async fetchArchives(): Promise<JobSearchArchive[]> {
+    return request(tenantUrl("/archives"), {
+      fallback: "Failed to fetch archives",
+    });
+  },
+
+  async previewArchive(startDate: string, endDate: string): Promise<{ count: number }> {
+    const params = new URLSearchParams({ startDate, endDate });
+    return request(tenantUrl(`/archives/preview?${params}`), {
+      fallback: "Failed to preview archive",
+    });
+  },
+
+  async createArchive(input: JobSearchArchiveCreateInput): Promise<JobSearchArchive> {
+    return request(tenantUrl("/archives"), {
+      method: "POST",
+      body: input,
+      fallback: "Failed to archive applications",
+    });
+  },
+
+  async fetchArchivedApplications(archiveId: string): Promise<JobApplication[]> {
+    return request(tenantUrl(`/archives/${archiveId}/applications`), {
+      fallback: "Failed to fetch archived applications",
+    });
+  },
+
+  /** Restores the given applications, or the whole archive when `ids` is omitted. */
+  async restoreArchive(
+    archiveId: string,
+    ids?: string[]
+  ): Promise<{ restored: number; archiveDeleted: boolean; applications: JobApplication[] }> {
+    return request(tenantUrl(`/archives/${archiveId}/restore`), {
+      method: "POST",
+      body: ids ? { ids } : {},
+      fallback: "Failed to restore applications",
     });
   },
 

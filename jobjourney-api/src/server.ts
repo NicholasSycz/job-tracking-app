@@ -10,6 +10,7 @@ import goalsRoutes from "./routes/goals";
 import messagesRoutes from "./routes/messages";
 import membersRoutes from "./routes/members";
 import eventsRoutes from "./routes/events";
+import archiveRoutes from "./routes/archives";
 import notificationRoutes from "./routes/notifications";
 import { startNotificationWorker } from "./services/notificationWorker";
 import { errorHandler } from "./middleware/errorHandler";
@@ -57,6 +58,7 @@ app.use("/api", apiLimiter, membersRoutes);
 app.use("/api/settings", apiLimiter, settingsRoutes);
 app.use("/api/goals", apiLimiter, goalsRoutes);
 app.use("/api", apiLimiter, eventsRoutes);
+app.use("/api", apiLimiter, archiveRoutes);
 
 // Global error handler - must be last
 app.use(errorHandler);
