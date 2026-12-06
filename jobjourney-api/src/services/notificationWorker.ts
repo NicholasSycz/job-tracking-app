@@ -49,6 +49,7 @@ export async function runNotificationCycle(now = new Date()) {
   const jobs = await prisma.job.findMany({
     where: {
       status: { notIn: ["REJECTED", "GHOSTED", "OFFER"] },
+      archiveId: null,
       createdByUser: { isActive: true, pushSubscriptions: { some: { vapidPublicKey: vapid.publicKey } } },
       OR: [{ reminderEnabled: true, followUpDate: { lte: now } }, { interviewReminderEnabled: true }],
     },

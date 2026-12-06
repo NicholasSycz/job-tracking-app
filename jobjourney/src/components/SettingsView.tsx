@@ -10,6 +10,7 @@ import InterviewTypesSection from './settings/InterviewTypesSection';
 import NotificationsSection from './settings/NotificationsSection';
 import SecuritySection from './settings/SecuritySection';
 import DangerZoneSection from './settings/DangerZoneSection';
+import ArchivesSection from './settings/ArchivesSection';
 
 interface Props {
   user: AuthUser;
@@ -20,6 +21,8 @@ interface Props {
   onUpdateGoalMet: (goalId: string, met: boolean) => void;
   userSettings: UserSettings | null;
   onUpdateSettings: (settings: UserSettings) => void;
+  /** Called after jobs move in or out of an archive so the current list can refresh. */
+  onArchiveChange: () => void;
 }
 
 // Each section owns its own state; this is just the page layout.
@@ -32,6 +35,7 @@ const SettingsView: React.FC<Props> = ({
   onUpdateGoalMet,
   userSettings,
   onUpdateSettings,
+  onArchiveChange,
 }) => (
   <div className="space-y-8 animate-in fade-in duration-500 max-w-3xl">
     <ProfileSection user={user} onUpdateUser={onUpdateUser} />
@@ -42,6 +46,8 @@ const SettingsView: React.FC<Props> = ({
       onUpdateGoal={onUpdateGoal}
       onUpdateGoalMet={onUpdateGoalMet}
     />
+
+    <ArchivesSection user={user} onArchiveChange={onArchiveChange} />
 
     <MembersSettings currentUser={user} />
 

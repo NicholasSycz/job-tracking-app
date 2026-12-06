@@ -97,7 +97,7 @@ function roundsToJson(rounds: InterviewRoundData[]): Prisma.InputJsonValue {
 }
 
 // Transform job to frontend format
-function toJobResponse(job: {
+export function toJobResponse(job: {
   id: string;
   company: string;
   role: string;
@@ -149,12 +149,12 @@ function toJobResponse(job: {
   };
 }
 
-// GET /api/tenants/:tenantId/applications - List all applications for tenant
+// GET /api/tenants/:tenantId/applications - List the current (unarchived) applications for tenant
 router.get("/tenants/:tenantId/applications", requireTenantMember, asyncHandler(async (req: AuthenticatedRequest, res) => {
   const tenantId = getParam(req.params.tenantId);
 
   const jobs = await prisma.job.findMany({
-    where: { tenantId },
+    where: { tenantId, archiveId: null },
     orderBy: { dateApplied: "desc" },
   });
 

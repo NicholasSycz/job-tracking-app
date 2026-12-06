@@ -9,6 +9,7 @@ import goalsRoutes from "./routes/goals";
 import messagesRoutes from "./routes/messages";
 import membersRoutes from "./routes/members";
 import eventsRoutes from "./routes/events";
+import archiveRoutes from "./routes/archives";
 import notificationRoutes from "./routes/notifications";
 import { errorHandler } from "./middleware/errorHandler";
 import { CORS_ORIGINS } from "./config";
@@ -35,6 +36,7 @@ app.use("/api", membersRoutes);
 app.use("/api/settings", settingsRoutes);
 app.use("/api/goals", goalsRoutes);
 app.use("/api", eventsRoutes);
+app.use("/api", archiveRoutes);
 
 // Global error handler
 app.use(errorHandler);
