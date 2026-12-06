@@ -15,6 +15,8 @@ export enum InterviewOutcome {
 }
 
 
+export type SalaryPeriod = 'HOURLY' | 'MONTHLY' | 'YEARLY';
+
 export type JobSource = 'other' | 'linkedin' | 'indeed' | 'ycombinator' | 'gittap' | 'gaijinpot' | 'weworkremotely' | 'extension';
 
 export interface InterviewRound {
@@ -34,7 +36,11 @@ export interface JobApplication {
   description: string;
   location: string;
   createdByUserId: string;
-  salary?: string;
+  salary?: string;              // as originally written
+  salaryMin?: number;           // structured salary, per salaryPeriod
+  salaryMax?: number;
+  salaryCurrency?: string;      // ISO 4217, e.g. 'USD', 'JPY'
+  salaryPeriod?: SalaryPeriod;
   link?: string;
   notes?: string;
   source?: JobSource;

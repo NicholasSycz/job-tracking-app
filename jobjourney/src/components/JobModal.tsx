@@ -5,6 +5,8 @@ import { DEFAULT_JOB_SOURCES, DEFAULT_RECRUITING_SERVICES, DEFAULT_INTERVIEW_TYP
 import { getInterviews } from '../utils/interview';
 import StatusHistory from './StatusHistory';
 import InterviewRoundsEditor from './job/InterviewRoundsEditor';
+import SalaryInput, { SalaryDraft, salaryDraftError } from './job/SalaryInput';
+import { defaultCurrency, formatSalary, parseAmountInput, rememberCurrency } from '../utils/salary';
 
 interface Props {
   isOpen: boolean;
@@ -17,10 +19,24 @@ interface Props {
   interviewTypes?: { value: string; label: string }[] | null;
 }
 
+function salaryDraftFor(job?: JobApplication): SalaryDraft {
+  if (job?.salaryMin != null && job.salaryCurrency) {
+    return {
+      minText: job.salaryMin.toLocaleString(),
+      maxText: job.salaryMax != null ? job.salaryMax.toLocaleString() : '',
+      currency: job.salaryCurrency,
+      period: job.salaryPeriod ?? 'YEARLY',
+    };
+  }
+  return { minText: '', maxText: '', currency: defaultCurrency(), period: 'YEARLY' };
+}
+
 const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSaving = false, jobSources, recruitingServices, interviewTypes }) => {
   const resolvedSources = jobSources ?? DEFAULT_JOB_SOURCES;
   const resolvedServices = recruitingServices ?? DEFAULT_RECRUITING_SERVICES;
   const resolvedInterviewTypes = interviewTypes ?? DEFAULT_INTERVIEW_TYPES;
+  const [salaryDraft, setSalaryDraft] = useState<SalaryDraft>(() => salaryDraftFor());
+  const [initialSalaryDraft, setInitialSalaryDraft] = useState<SalaryDraft>(salaryDraft);
   const [formData, setFormData] = useState<Partial<JobApplication>>({
     company: '',
     role: '',
@@ -39,6 +55,9 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
   });
 
   useEffect(() => {
+    const draft = salaryDraftFor(editingJob);
+    setSalaryDraft(draft);
+    setInitialSalaryDraft(draft);
     if (editingJob) {
       setFormData({
         company: editingJob.company,
@@ -91,8 +110,30 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
 
   if (!isOpen) return null;
 
+  const salaryError = salaryDraftError(salaryDraft);
+
+  // Structured fields are always sent so the server doesn't re-parse the text.
+  // The text is kept as originally written unless the salary was edited.
+  const salaryPayload = () => {
+    const min = parseAmountInput(salaryDraft.minText);
+    const max = parseAmountInput(salaryDraft.maxText);
+    const structured = {
+      salaryMin: min ?? max ?? undefined,
+      salaryMax: min != null && max != null ? max : undefined,
+      salaryCurrency: salaryDraft.currency,
+      salaryPeriod: salaryDraft.period,
+    };
+    const edited = JSON.stringify(salaryDraft) !== JSON.stringify(initialSalaryDraft);
+    const salary = !edited
+      ? (editingJob?.salary ?? '')
+      : structured.salaryMin != null ? formatSalary(structured, false)! : '';
+    return { ...structured, salary };
+  };
+
   const handleSave = async () => {
-    if (!formData.company || !formData.role) return;
+    if (!formData.company || !formData.role || salaryError) return;
+    const salaryFields = salaryPayload();
+    if (salaryFields.salaryMin != null) rememberCurrency(salaryFields.salaryCurrency);
 
     // Drop empty rounds (no date), normalize dates to ISO, ensure each has an id.
     const cleanInterviews: InterviewRound[] = (formData.interviews ?? [])
@@ -111,6 +152,7 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
         // single-interview fields from `interviews`, so we don't send them.
         await onSave({
           ...formData,
+          ...salaryFields,
           id: editingJob.id,
           interviews: cleanInterviews,
         } as JobApplication);
@@ -123,7 +165,7 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
           dateApplied: formData.dateApplied || new Date().toISOString().split('T')[0],
           description: formData.description || '',
           location: formData.location || '',
-          salary: formData.salary,
+          ...salaryFields,
           link: formData.link,
           notes: formData.notes,
           followUpDate: formData.followUpDate || undefined,
@@ -234,33 +276,27 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
              </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
-             <div className="space-y-2">
-                <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em]">Location</label>
-                <div className="relative">
-                  <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-600" size={16} />
-                  <input 
-                    type="text" 
-                    value={formData.location}
-                    onChange={e => setFormData(p => ({ ...p, location: e.target.value }))}
-                    placeholder="Remote / Hybrid" 
-                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 rounded-xl outline-none transition-all text-slate-800 dark:text-slate-200 text-sm"
-                  />
-                </div>
-             </div>
-             <div className="space-y-2">
-                <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em]">Compensation</label>
-                <div className="relative">
-                  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-600" size={16} />
-                  <input 
-                    type="text" 
-                    value={formData.salary}
-                    onChange={e => setFormData(p => ({ ...p, salary: e.target.value }))}
-                    placeholder="$140k - $180k" 
-                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 rounded-xl outline-none transition-all text-slate-800 dark:text-slate-200 text-sm"
-                  />
-                </div>
-             </div>
+          <div className="space-y-2">
+            <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em]">Location</label>
+            <div className="relative">
+              <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-600" size={16} />
+              <input
+                type="text"
+                value={formData.location}
+                onChange={e => setFormData(p => ({ ...p, location: e.target.value }))}
+                placeholder="Remote / Hybrid"
+                className="w-full pl-10 pr-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 rounded-xl outline-none transition-all text-slate-800 dark:text-slate-200 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em]">Compensation</label>
+            <SalaryInput
+              value={salaryDraft}
+              onChange={patch => setSalaryDraft(d => ({ ...d, ...patch }))}
+              originalText={editingJob?.salaryMin == null ? editingJob?.salary : undefined}
+            />
           </div>
 
           <div className="space-y-2">
@@ -419,7 +455,7 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
           </button>
           <button
             onClick={handleSave}
-            disabled={!formData.company || !formData.role || isSaving}
+            disabled={!formData.company || !formData.role || !!salaryError || isSaving}
             className="min-w-0 flex-1 flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-3 sm:px-8 py-3 rounded-2xl text-sm sm:text-base font-bold transition-all disabled:opacity-50 shadow-lg shadow-emerald-200 dark:shadow-none"
           >
             {isSaving ? <Loader2 size={20} className="animate-spin" /> : <Save size={20} />}

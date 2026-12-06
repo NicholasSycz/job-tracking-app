@@ -11,6 +11,7 @@ import { validate, schemas } from "../middleware/validate";
 import { fileLogger } from "../utils/fileLogger";
 import type { Job } from "@prisma/client";
 import { applicationChanged, dispatchApplicationNotifications, queueApplicationNotification } from "../services/applicationNotifications";
+import { EMPTY_SALARY, StructuredSalary, hasStructuredSalary, parseSalaryText, structuredSalaryFrom } from "../utils/salary";
 
 const router = Router();
 
@@ -96,6 +97,25 @@ function roundsToJson(rounds: InterviewRoundData[]): Prisma.InputJsonValue {
   return rounds as unknown as Prisma.InputJsonValue;
 }
 
+/**
+ * Resolve structured salary fields for a request body. Explicit fields win;
+ * otherwise the free-text `salary` is parsed (so the extension and imports get
+ * analytics too). Returns `undefined` when the request touches neither.
+ */
+function salaryFromRequest(body: Record<string, unknown>): StructuredSalary | undefined {
+  if (hasStructuredSalary(body)) {
+    try {
+      return structuredSalaryFrom(body);
+    } catch (err) {
+      throw new ValidationError((err as Error).message);
+    }
+  }
+  if (body.salary !== undefined) {
+    return parseSalaryText(typeof body.salary === "string" ? body.salary : null) ?? { ...EMPTY_SALARY };
+  }
+  return undefined;
+}
+
 // Transform job to frontend format
 export function toJobResponse(job: {
   id: string;
@@ -106,6 +126,10 @@ export function toJobResponse(job: {
   description: string | null;
   location: string | null;
   salary: string | null;
+  salaryMin?: number | null;
+  salaryMax?: number | null;
+  salaryCurrency?: string | null;
+  salaryPeriod?: string | null;
   link: string | null;
   notes: string | null;
   createdByUserId: string;
@@ -131,6 +155,10 @@ export function toJobResponse(job: {
     description: job.description ?? "",
     location: job.location ?? "",
     salary: job.salary ?? undefined,
+    salaryMin: job.salaryMin ?? undefined,
+    salaryMax: job.salaryMax ?? undefined,
+    salaryCurrency: job.salaryCurrency ?? undefined,
+    salaryPeriod: job.salaryPeriod ?? undefined,
     link: job.link ?? undefined,
     notes: job.notes ?? undefined,
     createdByUserId: job.createdByUserId,
@@ -171,6 +199,7 @@ router.post("/tenants/:tenantId/applications", requireTenantMember, validate(sch
 
   const rounds = roundsFromRequest(req.body) ?? [];
   const latest = latestRound(rounds);
+  const structuredSalary = salaryFromRequest(req.body) ?? EMPTY_SALARY;
 
   const job = await prisma.$transaction(async (tx) => {
     const created = await tx.job.create({
@@ -184,6 +213,7 @@ router.post("/tenants/:tenantId/applications", requireTenantMember, validate(sch
         description: description || null,
         location: location || null,
         salary: salary || null,
+        ...structuredSalary,
         link: link || null,
         notes: notes || null,
         source: source || null,
@@ -275,6 +305,7 @@ router.post("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncHa
 
     for (const app of applications) {
       const rounds = roundsFromRequest(app) ?? [];
+      const structuredSalary = salaryFromRequest(app as Record<string, unknown>) ?? EMPTY_SALARY;
       const job = await tx.job.create({
         data: {
           tenantId,
@@ -286,6 +317,7 @@ router.post("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncHa
           description: app.description || null,
           location: app.location || null,
           salary: app.salary || null,
+          ...structuredSalary,
           link: app.link || null,
           notes: app.notes || null,
           source: app.source || 'manual',
@@ -456,6 +488,7 @@ router.put("/tenants/:tenantId/applications/:id", requireTenantMember, validate(
   // so we leave the stored rounds + mirrored legacy fields as-is.
   const requestedRounds = roundsFromRequest(req.body);
   const reqLatest = requestedRounds ? latestRound(requestedRounds) : null;
+  const requestedSalary = salaryFromRequest(req.body);
 
   const job = await prisma.$transaction(async (tx) => {
     const updated = await tx.job.update({
@@ -468,6 +501,7 @@ router.put("/tenants/:tenantId/applications/:id", requireTenantMember, validate(
         description: description !== undefined ? description || null : existingJob.description,
         location: location !== undefined ? location || null : existingJob.location,
         salary: salary !== undefined ? salary || null : existingJob.salary,
+        ...requestedSalary,
         link: link !== undefined ? link || null : existingJob.link,
         notes: notes !== undefined ? notes || null : existingJob.notes,
         source: source !== undefined ? source || null : existingJob.source,

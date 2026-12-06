@@ -193,6 +193,26 @@ export const schemas = {
       required: false,
       maxLength: 100,
     },
+    salaryMin: {
+      type: 'number' as const,
+      required: false,
+      min: 0,
+    },
+    salaryMax: {
+      type: 'number' as const,
+      required: false,
+      min: 0,
+    },
+    salaryCurrency: {
+      type: 'string' as const,
+      required: false,
+      pattern: /^[A-Za-z]{3}$/,
+    },
+    salaryPeriod: {
+      type: 'string' as const,
+      required: false,
+      enum: ['HOURLY', 'MONTHLY', 'YEARLY'],
+    },
     link: {
       type: 'string' as const,
       required: false,
@@ -267,6 +287,26 @@ export const schemas = {
       type: 'string' as const,
       required: false,
       maxLength: 100,
+    },
+    salaryMin: {
+      type: 'number' as const,
+      required: false,
+      min: 0,
+    },
+    salaryMax: {
+      type: 'number' as const,
+      required: false,
+      min: 0,
+    },
+    salaryCurrency: {
+      type: 'string' as const,
+      required: false,
+      pattern: /^[A-Za-z]{3}$/,
+    },
+    salaryPeriod: {
+      type: 'string' as const,
+      required: false,
+      enum: ['HOURLY', 'MONTHLY', 'YEARLY'],
     },
     link: {
       type: 'string' as const,

@@ -141,6 +141,12 @@ enum InterviewOutcome {
   DECLINED
 }
 
+enum SalaryPeriod {
+  HOURLY
+  MONTHLY
+  YEARLY
+}
+
 enum EventType {
   INTERVIEW
   RECRUITER_CALL
@@ -160,7 +166,12 @@ model Job {
 
   description     String?
   location        String?
-  salary          String?
+  salary          String?            // Salary as originally written (free text)
+  // Structured salary for analytics; amounts are per salaryPeriod in salaryCurrency
+  salaryMin       Float?
+  salaryMax       Float?
+  salaryCurrency  String?            // ISO 4217 code, e.g. USD, JPY
+  salaryPeriod    SalaryPeriod?
   link            String?
   notes           String?
 
