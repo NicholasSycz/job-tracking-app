@@ -3,6 +3,7 @@ import React from 'react';
 import { JobApplication, ApplicationStatus, MonthlyGoal } from '../types';
 import { hasInterview } from '../utils/interview';
 import { Briefcase, Clock, CheckCircle2, Trophy, ChevronRight } from 'lucide-react';
+import ApplicationPaceCard from './dashboard/ApplicationPaceCard';
 
 interface Props {
   applications: JobApplication[];
@@ -42,6 +43,8 @@ const DashboardView: React.FC<Props> = ({ applications, onEdit, currentGoal }) =
         <StatCard title="Interviews" value={stats.interviews} icon={<CheckCircle2 className="text-emerald-600 dark:text-emerald-400" />} color="emerald" />
         <StatCard title="Offers" value={stats.offers} icon={<Trophy className="text-violet-600 dark:text-violet-400" />} color="violet" />
       </div>
+
+      <ApplicationPaceCard applications={applications} />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* Recent Activity */}
