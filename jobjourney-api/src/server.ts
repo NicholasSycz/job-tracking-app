@@ -12,7 +12,9 @@ import membersRoutes from "./routes/members";
 import eventsRoutes from "./routes/events";
 import archiveRoutes from "./routes/archives";
 import notificationRoutes from "./routes/notifications";
+import emailReportRoutes, { unsubscribeRouter } from "./routes/emailReports";
 import { startNotificationWorker } from "./services/notificationWorker";
+import { startDailyReportWorker } from "./services/dailyReport";
 import { errorHandler } from "./middleware/errorHandler";
 import { PORT, isOriginAllowed, validateConfig } from "./config";
 import { authLimiter, apiLimiter } from "./middleware/rateLimit";
@@ -25,6 +27,9 @@ const app = express();
 
 // Request logging - must be early to capture all requests
 app.use(requestLogger);
+
+// Public unsubscribe links from the daily email, ahead of CORS (see unsubscribeRouter).
+app.use("/api/email-reports/unsubscribe", apiLimiter, unsubscribeRouter);
 
 app.use(
   cors({
@@ -52,6 +57,7 @@ app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 // Apply rate limiters
 app.use("/auth", authLimiter, authRoutes);
 app.use("/api/notifications", apiLimiter, notificationRoutes);
+app.use("/api/email-reports", apiLimiter, emailReportRoutes);
 app.use("/api", apiLimiter, applicationRoutes);
 app.use("/api", apiLimiter, messagesRoutes);
 app.use("/api", apiLimiter, membersRoutes);
@@ -67,4 +73,5 @@ const server = app.listen(PORT, () => {
   console.log(`API running on http://localhost:${PORT}`);
 });
 const stopNotifications = startNotificationWorker();
-server.on("close", stopNotifications);
+const stopDailyReports = startDailyReportWorker();
+server.on("close", () => { stopNotifications(); stopDailyReports(); });

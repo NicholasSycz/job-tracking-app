@@ -227,12 +227,13 @@ npm start
 - Dark/light theme
 - Multi-tenant architecture
 - Rate limiting for API protection
+- Opt-in daily email report: applications, rejections and pace for the day before
 
 ## Web push notifications on the Raspberry Pi
 
 Web push has no subscription fee. JobJourney stays on your home network, but the Pi
 and phones need internet access to contact the browser's push service (Apple's APNs
-on iPhone). Email delivery is not implemented yet.
+on iPhone). For email, see [Daily email report](#daily-email-report) below.
 
 ### Configure the backend
 
@@ -338,3 +339,63 @@ Signing out or choosing **Disable on this device** stops future delivery to that
 
 Without VAPID configuration, notification settings explain that setup is needed,
 and the worker stays disabled. No external push service is contacted by the tests.
+
+## Daily email report
+
+Users can turn on a morning email that summarizes the previous day for each workspace
+they belong to (current job search only; archived searches are left out):
+
+- **Applied, Rejected, Total applied:** jobs applied to that day, jobs moved to Rejected
+  that day, and all applications up to that day.
+- **Application pace:** this week and this month against the average since the first
+  application, the same numbers as the dashboard's Application Pace card.
+- **Lists:** the jobs applied to (with their current status), the rejections, and other
+  status moves such as Interviewing or Offer. In shared workspaces each says who made it.
+
+"Applied" goes by each job's applied date, so applications logged a day late still count
+for the right day. Rejections and status moves go by when they were recorded.
+
+### Configure SMTP
+
+Any SMTP provider works. Gmail is free (about 500 emails a day):
+
+1. Turn on 2-Step Verification for the Google account, then create an app password
+   under Google Account > Security > App passwords.
+2. Add to `jobjourney-api/.env` on the Pi:
+
+   ```env
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=587
+   SMTP_USER=you@gmail.com
+   SMTP_PASS=your-16-character-app-password
+   ```
+
+3. Apply the migration (`npx prisma migrate deploy`) and restart the API. The startup
+   log shows `Email (SMTP): Configured`.
+
+To switch to Brevo, Amazon SES or another provider later, change only these values.
+`EMAIL_FROM` sets the sender address (it defaults to `SMTP_USER`). Unsubscribe links
+point at `API_PUBLIC_URL`, which defaults to `FRONTEND_URL` in production because
+Caddy serves the API on the same address.
+
+### Report behavior
+
+- Off by default. Users turn it on under **Settings > Daily email report**, choose a
+  send time (9:30 AM by default), and can send themselves a test email.
+- Times use the browser's time zone, saved with the setting. "Yesterday" means the
+  user's local calendar day.
+- Days with nothing applied to and no status changes send no email. Edits to other
+  details, and jobs saved as Interested, don't trigger one.
+- Each user gets at most one report a day. If the server is down at the send time,
+  the report goes out once it's back, as long as it's still the same day. A failed
+  send retries every 15 minutes.
+- Turning the report on after today's send time starts it tomorrow.
+- Status changes are read from the `JobActivity` table, written in the same
+  transaction as each job create, edit, import and bulk status change. Saves that
+  change nothing aren't logged. Deleting a job removes its activity.
+- Every email has an unsubscribe link and one-click unsubscribe headers (RFC 8058),
+  which Gmail and Yahoo show next to the sender. Opening the link asks for
+  confirmation first, so inbox link scanners can't unsubscribe anyone.
+
+Without `SMTP_HOST`, the settings card explains that email isn't set up and the
+worker stays off. The tests mock Nodemailer and never send email.

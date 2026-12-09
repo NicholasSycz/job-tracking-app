@@ -9,8 +9,9 @@ import { asyncHandler } from "../middleware/errorHandler";
 import { ForbiddenError, NotFoundError, ValidationError } from "../utils/errors";
 import { validate, schemas } from "../middleware/validate";
 import { fileLogger } from "../utils/fileLogger";
-import type { Job } from "@prisma/client";
+import type { ApplicationStatus, Job } from "@prisma/client";
 import { applicationChanged, dispatchApplicationNotifications, queueApplicationNotification } from "../services/applicationNotifications";
+import { recordJobActivity } from "../services/jobActivity";
 import { EMPTY_SALARY, StructuredSalary, hasStructuredSalary, parseSalaryText, structuredSalaryFrom } from "../utils/salary";
 
 const router = Router();
@@ -239,6 +240,7 @@ router.post("/tenants/:tenantId/applications", requireTenantMember, validate(sch
         notes: "Application created",
       },
     });
+    await recordJobActivity(tx, [{ tenantId, jobId: created.id, userId, type: "ADDED", toStatus: created.status }]);
     await queueApplicationNotification(tx, tenantId, "JOB_ADDED", "Job added", `${created.role} at ${created.company}`);
     return created;
   });
@@ -343,6 +345,7 @@ router.post("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncHa
 
       jobs.push(job);
     }
+    await recordJobActivity(tx, jobs.map(job => ({ tenantId, jobId: job.id, userId, type: "ADDED" as const, toStatus: job.status })));
     await queueApplicationNotification(tx, tenantId, "JOB_ADDED", "Jobs added", `${jobs.length} application${jobs.length === 1 ? "" : "s"} imported`);
     return jobs;
   },
@@ -450,6 +453,9 @@ router.patch("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncH
         notes: `Bulk status change to ${status}`,
       })),
     });
+    await recordJobActivity(tx, jobs.filter(job => job.status !== status).map(job => ({
+      tenantId, jobId: job.id, userId, type: "UPDATED" as const, fromStatus: job.status, toStatus: status as ApplicationStatus,
+    })));
     if (changedCount) {
       await queueApplicationNotification(tx, tenantId, "JOB_UPDATED", "Jobs updated", `${changedCount} application${changedCount === 1 ? "" : "s"} changed to ${status}`);
     }
@@ -530,6 +536,10 @@ router.put("/tenants/:tenantId/applications/:id", requireTenantMember, validate(
       });
     }
     if (applicationChanged(existingJob, updated)) {
+      await recordJobActivity(tx, [{
+        tenantId, jobId: id, userId, type: "UPDATED",
+        ...(statusChanged ? { fromStatus: existingJob.status, toStatus: updated.status } : {}),
+      }]);
       await queueApplicationNotification(tx, tenantId, "JOB_UPDATED", "Job updated", `${updated.role} at ${updated.company}`);
     }
     return updated;
@@ -767,6 +777,7 @@ router.patch("/tenants/:tenantId/applications/:id/reminder", requireTenantMember
       },
     });
     if (applicationChanged(existingJob, updated)) {
+      await recordJobActivity(tx, [{ tenantId, jobId: id, userId, type: "UPDATED" }]);
       await queueApplicationNotification(tx, tenantId, "JOB_UPDATED", "Job updated", `${updated.role} at ${updated.company}`);
     }
     return updated;
