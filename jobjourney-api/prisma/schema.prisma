@@ -24,6 +24,11 @@ model User {
   pushInterviews  Boolean  @default(true)
   pushJobAdded    Boolean  @default(true)
   pushJobUpdated  Boolean  @default(true)
+  // Daily email report: opt-in, sent at dailyReportMinute (minutes after local midnight) in timeZone
+  dailyReportEnabled     Boolean @default(false)
+  dailyReportMinute      Int     @default(570) // 9:30 AM
+  timeZone               String? // IANA name from the browser, e.g. America/Detroit
+  dailyReportLastSentFor String? // Local date (YYYY-MM-DD) of the last day reported or skipped
 
   tenantUsers  TenantUser[]
   jobsCreated  Job[]    @relation("JobsCreatedBy")
@@ -36,6 +41,7 @@ model User {
   calendarEvents  CalendarEvent[]  @relation("CalendarEventsCreatedBy")
   pushSubscriptions WebPushSubscription[]
   archivesCreated JobSearchArchive[] @relation("ArchivesCreatedBy")
+  jobActivities   JobActivity[]      @relation("JobActivityBy")
 }
 
 model WebPushSubscription {
@@ -103,6 +109,7 @@ model Tenant {
   calendarEvents  CalendarEvent[]
   notificationDeliveries NotificationDelivery[]
   archives        JobSearchArchive[]
+  jobActivities   JobActivity[]
 }
 
 model TenantUser {
@@ -202,6 +209,7 @@ model Job {
   archive         JobSearchArchive?  @relation(fields: [archiveId], references: [id], onDelete: SetNull)
   statusHistory   JobStatusHistory[]
   calendarEvents  CalendarEvent[]
+  activities      JobActivity[]
 
   @@index([tenantId])
   @@index([createdByUserId])
@@ -233,6 +241,30 @@ model JobSearchArchive {
   @@index([tenantId])
 }
 
+
+enum JobActivityType {
+  ADDED
+  UPDATED
+}
+
+// One row per job added or edited; the daily email report reads from it.
+model JobActivity {
+  id         String             @id @default(uuid())
+  tenantId   String
+  jobId      String
+  userId     String?
+  type       JobActivityType
+  fromStatus ApplicationStatus?
+  toStatus   ApplicationStatus?
+  createdAt  DateTime           @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  job    Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  user   User?  @relation("JobActivityBy", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([jobId])
+}
 
 model MonthlyGoal {
   id        String   @id @default(uuid())

@@ -20,6 +20,8 @@ import {
   GOOGLE_CALLBACK_URL,
   FRONTEND_URL,
 } from "../config";
+import { emailConfigured, sendEmail } from "../services/email";
+import { passwordResetLink, renderPasswordResetEmail } from "../services/passwordResetEmail";
 
 const router = Router();
 
@@ -573,10 +575,18 @@ router.post("/forgot-password", validate(schemas.forgotPassword), asyncHandler(a
     },
   });
 
-  // In development, log the reset link to console
-  // In production, this would send an email
-  const resetLink = `${FRONTEND_URL}/reset-password?token=${token}`;
-  console.log(`\n[PASSWORD RESET] Reset link for ${email}: ${resetLink}\n`);
+  if (emailConfigured()) {
+    // Sent after responding, so the response time doesn't reveal whether the account exists.
+    const message = renderPasswordResetEmail(user.email, user.name, token);
+    setImmediate(() => {
+      sendEmail(message).catch((error) => {
+        console.error(`Password reset email to user ${user.id} failed:`, error instanceof Error ? error.message : error);
+      });
+    });
+  } else {
+    // No SMTP configured (local development): print the link instead of emailing it.
+    console.log(`\n[PASSWORD RESET] Email isn't configured. Reset link for ${user.email}: ${passwordResetLink(token)}\n`);
+  }
   fileLogger.event("Password reset requested", { email });
 
   res.json({ message: "If an account exists with that email, you will receive a password reset link." });

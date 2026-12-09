@@ -63,7 +63,8 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
 
   const [currentView, setCurrentView] = useState<ViewType>(() => {
     const view = new URLSearchParams(window.location.search).get("view");
-    return view === "applications" || view === "calendar" ? view : "dashboard";
+    // Links from push notifications and the daily email open these views directly.
+    return view === "applications" || view === "calendar" || view === "settings" ? view : "dashboard";
   });
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingJob, setEditingJob] = useState<JobApplication | undefined>();

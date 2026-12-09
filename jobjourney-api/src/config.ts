@@ -74,6 +74,29 @@ export const GOOGLE_CALLBACK_URL = optionalEnv(
   `http://localhost:${PORT}/auth/google/callback`
 );
 
+// Public address of this API, used in email links (unsubscribe). Behind Caddy the API
+// shares the frontend's origin; in development it runs on its own port.
+export const API_PUBLIC_URL = optionalEnv(
+  "API_PUBLIC_URL",
+  isDevelopment ? `http://localhost:${PORT}` : FRONTEND_URL
+).replace(/\/$/, "");
+
+/** SMTP settings for outgoing email, read at call time so tests can change them. Null = email off. */
+export function getSmtpConfig() {
+  const host = process.env.SMTP_HOST;
+  if (!host) return null;
+  const port = parseInt(process.env.SMTP_PORT || "587", 10);
+  return {
+    host,
+    port,
+    // Port 465 uses TLS from the start; 587 upgrades with STARTTLS.
+    secure: process.env.SMTP_SECURE ? process.env.SMTP_SECURE === "true" : port === 465,
+    user: process.env.SMTP_USER || "",
+    pass: process.env.SMTP_PASS || "",
+    from: process.env.EMAIL_FROM || process.env.SMTP_USER || "",
+  };
+}
+
 // Validate configuration on startup
 export function validateConfig(): void {
   console.log(`Environment: ${NODE_ENV}`);
@@ -81,6 +104,7 @@ export function validateConfig(): void {
   console.log(`CORS Origins: ${CORS_ORIGINS.join(", ")}`);
   console.log(`Frontend URL: ${FRONTEND_URL}`);
   console.log(`Google OAuth: ${GOOGLE_CLIENT_ID ? "Configured" : "Not configured"}`);
+  console.log(`Email (SMTP): ${getSmtpConfig() ? "Configured" : "Not configured"}`);
 
   if (isProduction) {
     // Additional production checks

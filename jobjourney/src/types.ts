@@ -135,6 +135,16 @@ export interface NotificationPreferences {
   jobsUpdated: boolean;
 }
 
+export interface DailyReportSettings {
+  /** False when the server has no SMTP settings. */
+  configured: boolean;
+  enabled: boolean;
+  /** Send time, in minutes after local midnight. */
+  minute: number;
+  timeZone: string | null;
+  email: string;
+}
+
 export interface WebPushConfig {
   configured: boolean;
   publicKey: string | null;

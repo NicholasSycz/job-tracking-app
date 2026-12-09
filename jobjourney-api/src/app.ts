@@ -11,10 +11,14 @@ import membersRoutes from "./routes/members";
 import eventsRoutes from "./routes/events";
 import archiveRoutes from "./routes/archives";
 import notificationRoutes from "./routes/notifications";
+import emailReportRoutes, { unsubscribeRouter } from "./routes/emailReports";
 import { errorHandler } from "./middleware/errorHandler";
 import { CORS_ORIGINS } from "./config";
 
 const app = express();
+
+// Public unsubscribe links; registered before CORS (see unsubscribeRouter).
+app.use("/api/email-reports/unsubscribe", unsubscribeRouter);
 
 app.use(
   cors({
@@ -30,6 +34,7 @@ app.use(express.json());
 // Routes without rate limiting for tests
 app.use("/auth", authRoutes);
 app.use("/api/notifications", notificationRoutes);
+app.use("/api/email-reports", emailReportRoutes);
 app.use("/api", applicationRoutes);
 app.use("/api", messagesRoutes);
 app.use("/api", membersRoutes);

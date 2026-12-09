@@ -14,6 +14,7 @@ import {
   EventType,
   NotificationPreferences,
   WebPushConfig,
+  DailyReportSettings,
 } from "../types";
 import { API_BASE_URL, API_URL } from "../config";
 
@@ -139,6 +140,22 @@ export const apiService = {
   async testPush(endpoint: string): Promise<void> {
     await request(`${API_URL}/notifications/test`, {
       method: "POST", body: { endpoint }, fallback: "Unable to send the test notification",
+    });
+  },
+
+  async fetchDailyReportSettings(): Promise<DailyReportSettings> {
+    return request(`${API_URL}/email-reports/settings`, { fallback: "Unable to load daily report settings" });
+  },
+
+  async updateDailyReportSettings(settings: { enabled: boolean; minute: number; timeZone: string }): Promise<DailyReportSettings> {
+    return request(`${API_URL}/email-reports/settings`, {
+      method: "PUT", body: settings, fallback: "Unable to save daily report settings",
+    });
+  },
+
+  async sendTestDailyReport(timeZone: string): Promise<{ email: string }> {
+    return request(`${API_URL}/email-reports/test`, {
+      method: "POST", body: { timeZone }, fallback: "Unable to send the test email",
     });
   },
 

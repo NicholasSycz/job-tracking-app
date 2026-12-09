@@ -8,6 +8,7 @@ import JobSourcesSection from './settings/JobSourcesSection';
 import RecruitingServicesSection from './settings/RecruitingServicesSection';
 import InterviewTypesSection from './settings/InterviewTypesSection';
 import NotificationsSection from './settings/NotificationsSection';
+import DailyReportSection from './settings/DailyReportSection';
 import SecuritySection from './settings/SecuritySection';
 import DangerZoneSection from './settings/DangerZoneSection';
 import ArchivesSection from './settings/ArchivesSection';
@@ -56,6 +57,7 @@ const SettingsView: React.FC<Props> = ({
     <InterviewTypesSection userSettings={userSettings} onUpdateSettings={onUpdateSettings} />
 
     <NotificationsSection userId={user.id} />
+    <DailyReportSection />
     <SecuritySection />
     <DangerZoneSection />
   </div>
