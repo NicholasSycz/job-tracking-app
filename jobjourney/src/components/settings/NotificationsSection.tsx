@@ -101,8 +101,8 @@ const NotificationsSection: React.FC<{ userId: string }> = ({ userId }) => {
             </div>
             <div className="border-t border-slate-100 dark:border-slate-800 pt-2">
               {([
-                ['jobsAdded', 'Jobs added', 'When anyone in your workspace adds a job.'],
-                ['jobsUpdated', 'Jobs updated', 'When anyone in your workspace changes a job.'],
+                ['jobsAdded', 'Jobs added', 'When someone else in your workspace adds a job.'],
+                ['jobsUpdated', 'Jobs updated', 'When someone else in your workspace changes a job.'],
                 ['followUps', 'Application follow-ups', 'One reminder when an application’s follow-up date is due.'],
                 ['interviews', 'Interview reminders', 'One reminder for each interview round within the next 24 hours.'],
               ] as const).map(([key, label, description]) => (

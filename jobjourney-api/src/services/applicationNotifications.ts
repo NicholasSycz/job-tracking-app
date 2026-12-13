@@ -6,19 +6,22 @@ import { getVapidDetails, PushMessage } from "./webPush";
 import { deliverNotification, PUSH_RETRY_DELAY } from "./notificationDelivery";
 
 export function applicationChanged(before: Job, after: Job) {
-  const editableFields = ({ updatedAt, reminderSentAt, interviewReminderSentAt, dateApplied, ...fields }: Job) => ({
+  // Relations loaded onto the row (e.g. stageAudits) aren't edits; compare only the job's own fields.
+  const editableFields = ({ updatedAt, reminderSentAt, interviewReminderSentAt, dateApplied, stageAudits: _stages, ...fields }: Job & { stageAudits?: unknown }) => ({
     ...fields, dateApplied: dateApplied.toISOString().slice(0, 10),
   });
   return !isDeepStrictEqual(editableFields(before), editableFields(after));
 }
 
-export async function queueApplicationNotification(tx: Prisma.TransactionClient, tenantId: string, eventType: ApplicationNotificationType, title: string, body: string) {
+/** Queues a job-change push for the tenant's other members; the person who made the change isn't notified. */
+export async function queueApplicationNotification(tx: Prisma.TransactionClient, tenantId: string, actorUserId: string, eventType: ApplicationNotificationType, title: string, body: string) {
   const vapid = getVapidDetails();
   if (!vapid) return;
   const subscriptions = await tx.webPushSubscription.findMany({
     where: {
       vapidPublicKey: vapid.publicKey,
       user: {
+        id: { not: actorUserId },
         isActive: true,
         tenantUsers: { some: { tenantId } },
         ...(eventType === "JOB_ADDED" ? { pushJobAdded: true } : { pushJobUpdated: true }),

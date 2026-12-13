@@ -1,6 +1,7 @@
 export enum ApplicationStatus {
   INTERESTED = 'INTERESTED',
   APPLIED = 'APPLIED',
+  CODING_CHALLENGE = 'CODING_CHALLENGE',
   INTERVIEWING = 'INTERVIEWING',
   OFFER = 'OFFER',
   REJECTED = 'REJECTED',
@@ -55,6 +56,9 @@ export interface JobApplication {
   interviewNotes?: string;
   interviews?: InterviewRound[];
   recruitingService?: string;
+  /** First time the job reached each status (ISO datetime), from the server's audit table.
+   *  Survives later status changes, so a rejected job can still count as interviewed. */
+  stagesReached?: Partial<Record<ApplicationStatus, string>>;
 }
 
 /** A past job search whose applications are filed away from the main views. */

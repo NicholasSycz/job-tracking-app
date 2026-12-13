@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { CheckCircle2, XCircle } from 'lucide-react';
 
 import { JobApplication, ApplicationStatus, InterviewOutcome } from '../../types';
-import { hasInterview, latestOutcome } from '../../utils/interview';
+import { hasCodingChallenge, hasInterview, latestOutcome } from '../../utils/interview';
 import AnalyticsCard from './AnalyticsCard';
 
 const FunnelStep: React.FC<{
@@ -31,11 +31,12 @@ const percent = (part: number, whole: number) => (whole > 0 ? (part / whole) * 1
 const ConversionFunnelCard: React.FC<{ applications: JobApplication[] }> = ({ applications }) => {
   const funnelStats = useMemo(() => {
     const total = applications.length;
+    const codingChallenges = applications.filter(hasCodingChallenge).length;
     const interviewsLanded = applications.filter(hasInterview).length;
     const interviewsPassed = applications.filter(a => latestOutcome(a) === InterviewOutcome.PASSED).length;
     const interviewsFailed = applications.filter(a => latestOutcome(a) === InterviewOutcome.FAILED).length;
     const jobOffers = applications.filter(a => a.status === ApplicationStatus.OFFER).length;
-    return { total, interviewsLanded, interviewsPassed, interviewsFailed, jobOffers };
+    return { total, codingChallenges, interviewsLanded, interviewsPassed, interviewsFailed, jobOffers };
   }, [applications]);
 
   const hasOutcomes = funnelStats.interviewsPassed > 0 || funnelStats.interviewsFailed > 0;
@@ -51,6 +52,15 @@ const ConversionFunnelCard: React.FC<{ applications: JobApplication[] }> = ({ ap
           bgColor="bg-emerald-50 dark:bg-emerald-900/10"
           barColor="bg-emerald-500"
         />
+        {funnelStats.codingChallenges > 0 && (
+          <FunnelStep
+            label="Coding Challenges"
+            count={funnelStats.codingChallenges}
+            percentage={percent(funnelStats.codingChallenges, funnelStats.total)}
+            bgColor="bg-amber-50 dark:bg-amber-900/10"
+            barColor="bg-amber-500"
+          />
+        )}
         <FunnelStep
           label="Interviews Landed"
           count={funnelStats.interviewsLanded}

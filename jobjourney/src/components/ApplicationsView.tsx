@@ -12,6 +12,7 @@ import {
   Ellipsis,
 } from "lucide-react";
 import { exportToCSV, exportToJSON } from "../utils/export";
+import { statusLabel } from "../utils/status";
 import ApplicationCard from "./applications/ApplicationCard";
 import BulkActionBar from "./applications/BulkActionBar";
 
@@ -33,6 +34,7 @@ const SORT_OPTIONS: { value: SortOption; label: string }[] = [
 const STATUS_ORDER: ApplicationStatus[] = [
   ApplicationStatus.OFFER,
   ApplicationStatus.INTERVIEWING,
+  ApplicationStatus.CODING_CHALLENGE,
   ApplicationStatus.APPLIED,
   ApplicationStatus.INTERESTED,
   ApplicationStatus.REJECTED,
@@ -259,7 +261,7 @@ const ApplicationsView: React.FC<Props> = ({
               className={`flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm font-semibold transition-colors ${active
                 ? "border-emerald-600 bg-emerald-600 text-white"
                 : "border-slate-200 bg-white text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300"}`}>
-              {status === "All" ? "All" : status.charAt(0) + status.slice(1).toLowerCase()}
+              {status === "All" ? "All" : status.charAt(0) + statusLabel(status).slice(1).toLowerCase()}
               <span aria-hidden="true" className={`rounded-full px-1.5 py-0.5 text-xs ${active ? "bg-white/20" : "bg-slate-100 dark:bg-slate-800"}`}>{count}</span>
             </button>;
           })}
@@ -338,7 +340,7 @@ const ApplicationsView: React.FC<Props> = ({
               onClick={() => setFilter(s)}
               className={`px-4 py-1.5 rounded-full text-sm font-medium transition-all whitespace-nowrap ${filter === s ? "bg-emerald-600 text-white" : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-emerald-300 dark:hover:border-emerald-700"}`}
             >
-              {s}
+              {statusLabel(s)}
             </button>
           ))}
         </div>

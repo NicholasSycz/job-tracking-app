@@ -172,7 +172,7 @@ export const schemas = {
     status: {
       type: 'string' as const,
       required: false,
-      enum: ['INTERESTED', 'APPLIED', 'INTERVIEWING', 'OFFER', 'REJECTED', 'GHOSTED'],
+      enum: ['INTERESTED', 'APPLIED', 'CODING_CHALLENGE', 'INTERVIEWING', 'OFFER', 'REJECTED', 'GHOSTED'],
     },
     dateApplied: {
       type: 'date' as const,
@@ -267,7 +267,7 @@ export const schemas = {
     status: {
       type: 'string' as const,
       required: false,
-      enum: ['INTERESTED', 'APPLIED', 'INTERVIEWING', 'OFFER', 'REJECTED', 'GHOSTED'],
+      enum: ['INTERESTED', 'APPLIED', 'CODING_CHALLENGE', 'INTERVIEWING', 'OFFER', 'REJECTED', 'GHOSTED'],
     },
     dateApplied: {
       type: 'date' as const,

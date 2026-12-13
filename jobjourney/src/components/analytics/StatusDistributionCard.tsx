@@ -4,6 +4,7 @@ import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { JobApplication, ApplicationStatus } from '../../types';
 import { useChartTheme } from './chartTheme';
 import AnalyticsCard from './AnalyticsCard';
+import { statusLabel } from '../../utils/status';
 
 const StatusDistributionCard: React.FC<{ applications: JobApplication[] }> = ({ applications }) => {
   const { colors, tooltipStyle, tooltipItemStyle } = useChartTheme();
@@ -12,7 +13,7 @@ const StatusDistributionCard: React.FC<{ applications: JobApplication[] }> = ({ 
     const counts: Record<string, number> = {};
     Object.values(ApplicationStatus).forEach(s => counts[s] = 0);
     applications.forEach(app => counts[app.status]++);
-    return Object.entries(counts).map(([name, value]) => ({ name, value }));
+    return Object.entries(counts).map(([status, value]) => ({ name: statusLabel(status as ApplicationStatus), value }));
   }, [applications]);
 
   return (

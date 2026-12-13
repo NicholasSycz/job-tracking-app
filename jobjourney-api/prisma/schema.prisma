@@ -42,6 +42,7 @@ model User {
   pushSubscriptions WebPushSubscription[]
   archivesCreated JobSearchArchive[] @relation("ArchivesCreatedBy")
   jobActivities   JobActivity[]      @relation("JobActivityBy")
+  jobStageAudits  JobStageAudit[]    @relation("JobStageAuditBy")
 }
 
 model WebPushSubscription {
@@ -110,6 +111,7 @@ model Tenant {
   notificationDeliveries NotificationDelivery[]
   archives        JobSearchArchive[]
   jobActivities   JobActivity[]
+  jobStageAudits  JobStageAudit[]
 }
 
 model TenantUser {
@@ -135,6 +137,7 @@ enum TenantRole {
 enum ApplicationStatus {
   INTERESTED
   APPLIED
+  CODING_CHALLENGE
   INTERVIEWING
   OFFER
   REJECTED
@@ -210,6 +213,7 @@ model Job {
   statusHistory   JobStatusHistory[]
   calendarEvents  CalendarEvent[]
   activities      JobActivity[]
+  stageAudits     JobStageAudit[]
 
   @@index([tenantId])
   @@index([createdByUserId])
@@ -264,6 +268,25 @@ model JobActivity {
 
   @@index([tenantId, createdAt])
   @@index([jobId])
+}
+
+// The first time each job reached each status. Append-only: rows survive later
+// status changes, so a job that interviewed and was then rejected still counts
+// towards interview (and coding challenge) analytics.
+model JobStageAudit {
+  id        String            @id @default(uuid())
+  tenantId  String
+  jobId     String
+  status    ApplicationStatus
+  reachedAt DateTime          @default(now())
+  userId    String?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  job    Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  user   User?  @relation("JobStageAuditBy", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([jobId, status])
+  @@index([tenantId, status])
 }
 
 model MonthlyGoal {

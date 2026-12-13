@@ -202,36 +202,37 @@ async function sharedWorkspace() {
   return { owner, wife, outsider, base: `/api/tenants/${owner.tenantId}/applications` };
 }
 
-it("notifies separate accounts in the same tenant, including all their enabled devices", async () => {
-  const { owner, base } = await sharedWorkspace();
+it("notifies other accounts in the same tenant on all their devices, but not the person who made the change", async () => {
+  const { owner, wife, base } = await sharedWorkspace();
   await subscribe(owner.token, "owners-second-phone");
+  await subscribe(wife.token, "wifes-second-phone");
   const created = await request(app).post(base).set("Authorization", `Bearer ${owner.token}`).send({ company: "Shared Co", role: "Engineer" });
   expect(created.status).toBe(201);
   await flushApplicationNotifications();
-  expect(send).toHaveBeenCalledTimes(3);
-  expect(new Set(send.mock.calls.map(call => call[0].endpoint))).toEqual(new Set([endpoint("owner"), endpoint("wife"), endpoint("owners-second-phone")]));
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(new Set(send.mock.calls.map(call => call[0].endpoint))).toEqual(new Set([endpoint("wife"), endpoint("wifes-second-phone")]));
   expect(JSON.parse(send.mock.calls[0][1] as string)).toMatchObject({ title: "Job added", body: "Engineer at Shared Co", url: "/?view=applications" });
 
   send.mockClear();
   const updated = await request(app).put(`${base}/${created.body.id}`).set("Authorization", `Bearer ${owner.token}`).send({ status: "REJECTED" });
   expect(updated.status).toBe(200);
   await flushApplicationNotifications();
-  expect(send).toHaveBeenCalledTimes(3);
+  expect(send).toHaveBeenCalledTimes(2);
   expect(JSON.parse(send.mock.calls[0][1] as string).title).toBe("Job updated");
   await runNotificationCycle();
-  expect(send).toHaveBeenCalledTimes(3);
+  expect(send).toHaveBeenCalledTimes(2);
 });
 
-it("also notifies both accounts when the member creates or edits her application", async () => {
+it("notifies only the owner when the member creates or edits her application", async () => {
   const { wife, base } = await sharedWorkspace();
   const created = await request(app).post(base).set("Authorization", `Bearer ${wife.token}`).send({ company: "Wife Co", role: "Designer" });
   expect(created.status).toBe(201);
   await flushApplicationNotifications();
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.calls.map(call => call[0].endpoint)).toEqual([endpoint("owner")]);
   send.mockClear();
   expect((await request(app).put(`${base}/${created.body.id}`).set("Authorization", `Bearer ${wife.token}`).send({ notes: "Interview arranged" })).status).toBe(200);
   await flushApplicationNotifications();
-  expect(new Set(send.mock.calls.map(call => call[0].endpoint))).toEqual(new Set([endpoint("owner"), endpoint("wife")]));
+  expect(send.mock.calls.map(call => call[0].endpoint)).toEqual([endpoint("owner")]);
 });
 
 it("does not notify for unchanged saves, including full form payloads and interview JSON", async () => {
@@ -256,11 +257,10 @@ it("persists independent job-added and job-updated preferences per recipient", a
   const created = await request(app).post(base).set("Authorization", `Bearer ${owner.token}`).send({ company: "Shared Co", role: "Engineer" });
   expect(created.status).toBe(201);
   await flushApplicationNotifications();
-  expect(send.mock.calls.map(call => call[0].endpoint)).toEqual([endpoint("owner")]);
-  send.mockClear();
+  expect(send).not.toHaveBeenCalled();
   expect((await request(app).put(`${base}/${created.body.id}`).set("Authorization", `Bearer ${owner.token}`).send({ role: "Senior Engineer" })).status).toBe(200);
   await flushApplicationNotifications();
-  expect(new Set(send.mock.calls.map(call => call[0].endpoint))).toEqual(new Set([endpoint("owner"), endpoint("wife")]));
+  expect(send.mock.calls.map(call => call[0].endpoint)).toEqual([endpoint("wife")]);
   expect((await request(app).put("/api/notifications/preferences").set("Authorization", `Bearer ${wife.token}`).send({ followUps: true, interviews: true, jobsAdded: "false" })).status).toBe(400);
 });
 
@@ -291,7 +291,7 @@ it("returns a successful save without waiting for push delivery", async () => {
     release({ statusCode: 201, body: "", headers: {} });
     await flushApplicationNotifications();
   }
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledTimes(1);
 });
 
 it("retains failed job alerts for retry without duplicating successful deliveries", async () => {
@@ -301,14 +301,14 @@ it("retains failed job alerts for retry without duplicating successful deliverie
   expect(created.status).toBe(201);
   await flushApplicationNotifications();
   expect(await prisma.job.findUnique({ where: { id: created.body.id } })).not.toBeNull();
-  expect(await prisma.notificationDelivery.count({ where: { eventType: "JOB_ADDED", sentAt: null } })).toBe(2);
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(await prisma.notificationDelivery.count({ where: { eventType: "JOB_ADDED", sentAt: null } })).toBe(1);
+  expect(send).toHaveBeenCalledTimes(1);
   send.mockResolvedValue({ statusCode: 201, body: "", headers: {} });
   const retryAt = new Date(Date.now() + 6 * 60000);
   await runNotificationCycle(retryAt);
   await runNotificationCycle(new Date(retryAt.getTime() + 60000));
-  expect(send).toHaveBeenCalledTimes(4);
-  expect(await prisma.notificationDelivery.count({ where: { eventType: "JOB_ADDED", sentAt: { not: null } } })).toBe(2);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(await prisma.notificationDelivery.count({ where: { eventType: "JOB_ADDED", sentAt: { not: null } } })).toBe(1);
 });
 
 it.each(["membership", "preference", "inactive"])("rechecks recipient %s before retrying queued tenant alerts", async reason => {
@@ -316,12 +316,14 @@ it.each(["membership", "preference", "inactive"])("rechecks recipient %s before 
   send.mockRejectedValue({ statusCode: 503 });
   expect((await request(app).post(base).set("Authorization", `Bearer ${owner.token}`).send({ company: "Shared Co", role: "Engineer" })).status).toBe(201);
   await flushApplicationNotifications();
+  expect(await prisma.notificationDelivery.count({ where: { sentAt: null } })).toBe(1);
   if (reason === "membership") await prisma.tenantUser.deleteMany({ where: { userId: wife.userId, tenantId: owner.tenantId } });
   if (reason === "preference") await prisma.user.update({ where: { id: wife.userId }, data: { pushJobAdded: false } });
   if (reason === "inactive") await prisma.user.update({ where: { id: wife.userId }, data: { isActive: false } });
   send.mockClear().mockResolvedValue({ statusCode: 201, body: "", headers: {} });
   await runNotificationCycle(new Date(Date.now() + 6 * 60000));
-  expect(send.mock.calls.map(call => call[0].endpoint)).toEqual([endpoint("owner")]);
+  expect(send).not.toHaveBeenCalled();
+  expect(await prisma.notificationDelivery.count()).toBe(0);
 });
 
 it("sends a single summary per phone for bulk imports and bulk status changes", async () => {
@@ -332,13 +334,13 @@ it("sends a single summary per phone for bulk imports and bulk status changes", 
   ] });
   expect(imported.status).toBe(201);
   await flushApplicationNotifications();
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledTimes(1);
   expect(JSON.parse(send.mock.calls[0][1] as string)).toMatchObject({ title: "Jobs added", body: "2 applications imported" });
   send.mockClear();
   const ids = imported.body.applications.map((job: { id: string }) => job.id);
   expect((await request(app).patch(`${base}/bulk`).set("Authorization", auth).send({ ids, status: "APPLIED" })).status).toBe(200);
   await flushApplicationNotifications();
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledTimes(1);
   expect(JSON.parse(send.mock.calls[0][1] as string)).toMatchObject({ title: "Jobs updated", body: "2 applications changed to APPLIED" });
   send.mockClear();
   expect((await request(app).patch(`${base}/bulk`).set("Authorization", auth).send({ ids, status: "APPLIED" })).status).toBe(200);
@@ -350,7 +352,7 @@ it("rolls queued deliveries back together with a failed transaction", async () =
   const { owner } = await sharedWorkspace();
   await expect(prisma.$transaction(async tx => {
     await tx.job.create({ data: { tenantId: owner.tenantId, createdByUserId: owner.userId, company: "Rolled back", role: "Engineer", dateApplied: new Date() } });
-    await queueApplicationNotification(tx, owner.tenantId, "JOB_ADDED", "Job added", "Should not be sent");
+    await queueApplicationNotification(tx, owner.tenantId, owner.userId, "JOB_ADDED", "Job added", "Should not be sent");
     throw new Error("Rollback");
   })).rejects.toThrow("Rollback");
   expect(await prisma.job.count()).toBe(0);
@@ -366,7 +368,7 @@ it("alerts on reminder edits from the extension but ignores delivery bookkeeping
   const changed = { followUpDate: "2026-12-01T09:00:00.000Z", reminderEnabled: true, reminderSentAt: null };
   expect((await request(app).patch(reminder).set("Authorization", auth).send(changed)).status).toBe(200);
   await flushApplicationNotifications();
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledTimes(1);
   expect(JSON.parse(send.mock.calls[0][1] as string).title).toBe("Job updated");
   send.mockClear();
   expect((await request(app).post(`${base}/${job.id}/reminder-sent`).set("Authorization", auth)).status).toBe(200);

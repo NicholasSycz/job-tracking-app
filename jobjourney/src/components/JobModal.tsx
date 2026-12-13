@@ -3,6 +3,7 @@ import { X, Save, Link2, MapPin, DollarSign, Calendar, Briefcase, Loader2, Bell,
 import { JobApplication, JobApplicationCreateInput, ApplicationStatus, InterviewRound, JobSource } from '../types';
 import { DEFAULT_JOB_SOURCES, DEFAULT_RECRUITING_SERVICES, DEFAULT_INTERVIEW_TYPES } from '../constants';
 import { getInterviews } from '../utils/interview';
+import { statusLabel } from '../utils/status';
 import StatusHistory from './StatusHistory';
 import InterviewRoundsEditor from './job/InterviewRoundsEditor';
 import SalaryInput, { SalaryDraft, salaryDraftError } from './job/SalaryInput';
@@ -234,7 +235,7 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
                 >
                   {Object.values(ApplicationStatus).map(s => (
                     <option key={s} value={s} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200">
-                      {s}
+                      {statusLabel(s)}
                     </option>
                   ))}
                 </select>
