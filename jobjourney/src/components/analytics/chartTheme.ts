@@ -1,7 +1,7 @@
 import { useTheme } from "../../contexts/ThemeContext";
 
-const LIGHT_COLORS = ['#64748b', '#3b82f6', '#10b981', '#14b8a6', '#f43f5e', '#94a3b8'];
-const DARK_COLORS = ['#475569', '#2563eb', '#059669', '#0d9488', '#e11d48', '#334155'];
+const LIGHT_COLORS = ['#64748b', '#3b82f6', '#f59e0b', '#10b981', '#14b8a6', '#f43f5e', '#94a3b8'];
+const DARK_COLORS = ['#475569', '#2563eb', '#d97706', '#059669', '#0d9488', '#e11d48', '#334155'];
 
 /** Recharts styling derived from the active theme, shared by every analytics card. */
 export function useChartTheme() {

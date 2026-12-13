@@ -111,7 +111,10 @@ export function useApplications() {
       try {
         const result = await apiService.bulkUpdateStatus(ids, status);
         setApplications((prev) =>
-          prev.map((app) => (ids.includes(app.id) ? { ...app, status } : app))
+          prev.map((app) => (ids.includes(app.id)
+            // Mirror the server's audit: an earlier first-reached date for this status wins.
+            ? { ...app, status, stagesReached: { [status]: new Date().toISOString(), ...app.stagesReached } }
+            : app))
         );
         showSuccess(
           "Status Updated",

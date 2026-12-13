@@ -2,6 +2,7 @@
 import React from 'react';
 import { JobApplication, ApplicationStatus, MonthlyGoal } from '../types';
 import { hasInterview } from '../utils/interview';
+import { statusLabel } from '../utils/status';
 import { Briefcase, Clock, CheckCircle2, Trophy, ChevronRight } from 'lucide-react';
 import ApplicationPaceCard from './dashboard/ApplicationPaceCard';
 
@@ -23,7 +24,7 @@ const DashboardView: React.FC<Props> = ({ applications, onEdit, currentGoal }) =
 
   const stats = {
     total: applications.length,
-    active: applications.filter(a => a.status === ApplicationStatus.APPLIED || a.status === ApplicationStatus.INTERVIEWING).length,
+    active: applications.filter(a => [ApplicationStatus.APPLIED, ApplicationStatus.CODING_CHALLENGE, ApplicationStatus.INTERVIEWING].includes(a.status)).length,
     interviews: applications.filter(hasInterview).length,
     offers: applications.filter(a => a.status === ApplicationStatus.OFFER).length,
   };
@@ -133,6 +134,7 @@ export const StatusBadge = ({ status }: { status: ApplicationStatus }) => {
   const styles: Record<ApplicationStatus, string> = {
     [ApplicationStatus.INTERESTED]: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
     [ApplicationStatus.APPLIED]: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
+    [ApplicationStatus.CODING_CHALLENGE]: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
     [ApplicationStatus.INTERVIEWING]: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
     [ApplicationStatus.OFFER]: 'bg-teal-100 text-teal-700 dark:bg-teal-900/30 dark:text-teal-400',
     [ApplicationStatus.REJECTED]: 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400',
@@ -140,7 +142,7 @@ export const StatusBadge = ({ status }: { status: ApplicationStatus }) => {
   };
   return (
     <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider whitespace-nowrap transition-colors ${styles[status]}`}>
-      {status}
+      {statusLabel(status)}
     </span>
   );
 };

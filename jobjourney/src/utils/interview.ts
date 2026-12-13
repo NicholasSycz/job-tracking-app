@@ -1,9 +1,18 @@
-import { JobApplication, InterviewRound, InterviewOutcome } from '../types';
+import { JobApplication, InterviewRound, InterviewOutcome, ApplicationStatus } from '../types';
+
+type StageLike = Partial<Pick<JobApplication, 'status' | 'stagesReached'>>;
 
 type InterviewLike = Pick<
   JobApplication,
   'id' | 'interviews' | 'interviewDate' | 'interviewOutcome' | 'interviewNotes'
->;
+> & StageLike;
+
+/** True when the application is in, or has ever been in, the given status. */
+export const hasReachedStatus = (app: StageLike, status: ApplicationStatus): boolean =>
+  app.status === status || !!app.stagesReached?.[status];
+
+export const hasCodingChallenge = (app: StageLike): boolean =>
+  hasReachedStatus(app, ApplicationStatus.CODING_CHALLENGE);
 
 /**
  * Normalized list of interview rounds for an application.
@@ -26,13 +35,20 @@ export const getInterviews = (app: InterviewLike): InterviewRound[] => {
   return [];
 };
 
-/** An application counts as an interview when it has at least one scheduled round. */
-export const hasInterview = (app: InterviewLike): boolean => getInterviews(app).length > 0;
+/**
+ * An application counts as an interview when it has at least one scheduled round,
+ * or has ever had the INTERVIEWING status (even if it has since moved on, e.g. to REJECTED).
+ */
+export const hasInterview = (app: InterviewLike): boolean =>
+  getInterviews(app).length > 0 || hasReachedStatus(app, ApplicationStatus.INTERVIEWING);
 
-/** Earliest scheduled round date (ISO string), or null when there are no rounds. */
+/**
+ * Earliest scheduled round date (ISO string). Falls back to when the application
+ * first reached INTERVIEWING; null when neither is known.
+ */
 export const earliestInterviewDate = (app: InterviewLike): string | null => {
   const rounds = getInterviews(app);
-  if (rounds.length === 0) return null;
+  if (rounds.length === 0) return app.stagesReached?.[ApplicationStatus.INTERVIEWING] ?? null;
   return rounds.reduce((earliest, r) =>
     new Date(r.scheduledAt).getTime() < new Date(earliest).getTime() ? r.scheduledAt : earliest,
     rounds[0].scheduledAt

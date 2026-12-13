@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { FileText, Calendar, TrendingUp, Target, Percent, Ghost, CheckCircle2, XCircle } from 'lucide-react';
+import { FileText, Calendar, TrendingUp, Target, Percent, Ghost, CheckCircle2, XCircle, Code2 } from 'lucide-react';
 
 import { JobApplication, ApplicationStatus, InterviewOutcome } from '../../types';
-import { hasInterview, earliestInterviewDate, latestOutcome } from '../../utils/interview';
+import { hasCodingChallenge, hasInterview, hasReachedStatus, earliestInterviewDate, latestOutcome } from '../../utils/interview';
+import { statusLabel } from '../../utils/status';
 import AnalyticsCard from './AnalyticsCard';
 
 const ReportMetric: React.FC<{
@@ -71,21 +72,27 @@ const ReportGeneratorCard: React.FC<{ applications: JobApplication[] }> = ({ app
     });
 
     const total = filtered.length;
-    if (total === 0) return { total: 0, filtered, statusBreakdown: [], responseRate: 0, interviewRate: 0, offerRate: 0, ghostedRate: 0, avgDaysToInterview: null, topRecruitingServices: [], interviewPassRate: null, interviewFailRate: null, interviewsWithOutcome: 0 };
+    if (total === 0) return { total: 0, filtered, statusBreakdown: [], responseRate: 0, codingChallengeRate: 0, interviewRate: 0, offerRate: 0, ghostedRate: 0, avgDaysToInterview: null, topRecruitingServices: [], interviewPassRate: null, interviewFailRate: null, interviewsWithOutcome: 0 };
 
     const statusBreakdown = Object.values(ApplicationStatus).map(status => ({
       status,
       count: filtered.filter(a => a.status === status).length,
     }));
 
-    const relevantStatuses = [ApplicationStatus.INTERVIEWING, ApplicationStatus.REJECTED, ApplicationStatus.OFFER, ApplicationStatus.GHOSTED];
-    const relevantApps = filtered.filter(a => relevantStatuses.includes(a.status));
-    const responded = relevantApps.filter(a => a.status !== ApplicationStatus.GHOSTED);
+    // The company replied at some point (coding challenge, interview, offer or rejection),
+    // even if the application has since gone quiet.
+    const replyStatuses = [ApplicationStatus.CODING_CHALLENGE, ApplicationStatus.OFFER, ApplicationStatus.REJECTED];
+    const hasReply = (a: JobApplication) => hasInterview(a) || replyStatuses.some(s => hasReachedStatus(a, s));
+    const responded = filtered.filter(hasReply);
+    const unanswered = filtered.filter(a => a.status === ApplicationStatus.GHOSTED && !hasReply(a));
+    const codingChallenges = filtered.filter(hasCodingChallenge);
     const interviews = filtered.filter(hasInterview);
     const offers = filtered.filter(a => a.status === ApplicationStatus.OFFER);
     const ghosted = filtered.filter(a => a.status === ApplicationStatus.GHOSTED);
 
-    const responseRate = relevantApps.length > 0 ? (responded.length / relevantApps.length) * 100 : 0;
+    const replyBase = responded.length + unanswered.length;
+    const responseRate = replyBase > 0 ? (responded.length / replyBase) * 100 : 0;
+    const codingChallengeRate = (codingChallenges.length / total) * 100;
     const interviewRate = (interviews.length / total) * 100;
     const offerRate = (offers.length / total) * 100;
     const ghostedRate = (ghosted.length / total) * 100;
@@ -126,7 +133,7 @@ const ReportGeneratorCard: React.FC<{ applications: JobApplication[] }> = ({ app
       .slice(0, 5)
       .map(([name, v]) => ({ name, ...v, interviewRate: v.apps > 0 ? (v.interviews / v.apps) * 100 : 0 }));
 
-    return { total, filtered, statusBreakdown, responseRate, interviewRate, offerRate, ghostedRate, avgDaysToInterview, topRecruitingServices, interviewPassRate, interviewFailRate, interviewsWithOutcome: withOutcome.length };
+    return { total, filtered, statusBreakdown, responseRate, codingChallengeRate, interviewRate, offerRate, ghostedRate, avgDaysToInterview, topRecruitingServices, interviewPassRate, interviewFailRate, interviewsWithOutcome: withOutcome.length };
   }, [generated, startDate, endDate, applications]);
 
   const presets = [
@@ -197,6 +204,7 @@ const ReportGeneratorCard: React.FC<{ applications: JobApplication[] }> = ({ app
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
               <ReportMetric icon={<Target size={16} />} label="Total" value={reportData.total.toString()} />
               <ReportMetric icon={<Percent size={16} />} label="Response Rate" value={`${reportData.responseRate.toFixed(0)}%`} />
+              <ReportMetric icon={<Code2 size={16} />} label="Coding Challenge Rate" value={`${reportData.codingChallengeRate.toFixed(0)}%`} />
               <ReportMetric icon={<TrendingUp size={16} />} label="Interview Rate" value={`${reportData.interviewRate.toFixed(0)}%`} />
               <ReportMetric icon={<TrendingUp size={16} />} label="Offer Rate" value={`${reportData.offerRate.toFixed(0)}%`} />
               <ReportMetric icon={<Ghost size={16} />} label="Ghosted Rate" value={`${reportData.ghostedRate.toFixed(0)}%`} />
@@ -220,7 +228,7 @@ const ReportGeneratorCard: React.FC<{ applications: JobApplication[] }> = ({ app
                 <div className="space-y-2">
                   {reportData.statusBreakdown.map(({ status, count }) => (
                     <div key={status} className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">{status}</span>
+                      <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">{statusLabel(status)}</span>
                       <div className="flex items-center gap-2">
                         <div className="w-24 bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
                           <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${(count / reportData.total) * 100}%` }} />

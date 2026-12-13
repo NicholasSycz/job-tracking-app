@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
-import { Prisma, TenantRole, InterviewOutcome } from "@prisma/client";
+import { Prisma, TenantRole, InterviewOutcome, ApplicationStatus } from "@prisma/client";
 import { prisma } from "../db";
 import { requireAuth } from "../middleware/auth";
 import { requireTenantMember } from "../middleware/tenantAuth";
@@ -9,9 +9,9 @@ import { asyncHandler } from "../middleware/errorHandler";
 import { ForbiddenError, NotFoundError, ValidationError } from "../utils/errors";
 import { validate, schemas } from "../middleware/validate";
 import { fileLogger } from "../utils/fileLogger";
-import type { ApplicationStatus, Job } from "@prisma/client";
 import { applicationChanged, dispatchApplicationNotifications, queueApplicationNotification } from "../services/applicationNotifications";
 import { recordJobActivity } from "../services/jobActivity";
+import { recordStagesReached, withStageAudits } from "../services/jobStageAudit";
 import { EMPTY_SALARY, StructuredSalary, hasStructuredSalary, parseSalaryText, structuredSalaryFrom } from "../utils/salary";
 
 const router = Router();
@@ -33,6 +33,7 @@ interface InterviewRoundData {
 }
 
 const VALID_OUTCOMES = Object.values(InterviewOutcome) as string[];
+const VALID_STATUSES = Object.values(ApplicationStatus) as string[];
 
 function cleanInterviewRounds(input: unknown): InterviewRoundData[] {
   if (!Array.isArray(input)) return [];
@@ -146,6 +147,7 @@ export function toJobResponse(job: {
   interviewNotes?: string | null;
   interviews?: unknown;
   recruitingService?: string | null;
+  stageAudits?: { status: string; reachedAt: Date }[];
 }) {
   return {
     id: job.id,
@@ -175,6 +177,8 @@ export function toJobResponse(job: {
     interviewNotes: job.interviewNotes ?? undefined,
     interviews: (job.interviews as InterviewRoundData[] | null | undefined) ?? [],
     recruitingService: job.recruitingService ?? undefined,
+    // First time the job reached each status, e.g. { INTERVIEWING: "2026-12-01T..." }
+    stagesReached: Object.fromEntries((job.stageAudits ?? []).map(a => [a.status, a.reachedAt.toISOString()])),
   };
 }
 
@@ -185,6 +189,7 @@ router.get("/tenants/:tenantId/applications", requireTenantMember, asyncHandler(
   const jobs = await prisma.job.findMany({
     where: { tenantId, archiveId: null },
     orderBy: { dateApplied: "desc" },
+    include: withStageAudits,
   });
 
   const applications = jobs.map(toJobResponse);
@@ -227,7 +232,9 @@ router.post("/tenants/:tenantId/applications", requireTenantMember, validate(sch
         interviewOutcome: latest?.outcome ?? null,
         interviewNotes: latest?.notes || null,
         recruitingService: recruitingService || null,
+        stageAudits: { create: { tenantId, userId, status: status || "INTERESTED" } },
       },
+      include: withStageAudits,
     });
 
     // Create initial status history entry
@@ -241,7 +248,7 @@ router.post("/tenants/:tenantId/applications", requireTenantMember, validate(sch
       },
     });
     await recordJobActivity(tx, [{ tenantId, jobId: created.id, userId, type: "ADDED", toStatus: created.status }]);
-    await queueApplicationNotification(tx, tenantId, "JOB_ADDED", "Job added", `${created.role} at ${created.company}`);
+    await queueApplicationNotification(tx, tenantId, userId, "JOB_ADDED", "Job added", `${created.role} at ${created.company}`);
     return created;
   });
 
@@ -292,7 +299,7 @@ router.post("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncHa
     if (!app.role || typeof app.role !== 'string' || app.role.trim() === '') {
       errors.push(`Application ${index + 1}: role is required`);
     }
-    if (app.status && !['INTERESTED', 'APPLIED', 'INTERVIEWING', 'OFFER', 'REJECTED', 'GHOSTED'].includes(app.status)) {
+    if (app.status && !VALID_STATUSES.includes(app.status)) {
       errors.push(`Application ${index + 1}: invalid status "${app.status}"`);
     }
   });
@@ -303,18 +310,19 @@ router.post("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncHa
 
   // Create all applications
   const createdJobs = await prisma.$transaction(async (tx) => {
-    const jobs: Job[] = [];
+    const jobs: Prisma.JobGetPayload<{ include: typeof withStageAudits }>[] = [];
 
     for (const app of applications) {
       const rounds = roundsFromRequest(app) ?? [];
       const structuredSalary = salaryFromRequest(app as Record<string, unknown>) ?? EMPTY_SALARY;
+      const status = (app.status as ApplicationStatus) || "INTERESTED";
       const job = await tx.job.create({
         data: {
           tenantId,
           createdByUserId: userId,
           company: app.company.trim(),
           role: app.role.trim(),
-          status: (app.status as "INTERESTED" | "APPLIED" | "INTERVIEWING" | "OFFER" | "REJECTED" | "GHOSTED") || "INTERESTED",
+          status,
           dateApplied: app.dateApplied ? new Date(app.dateApplied) : new Date(),
           description: app.description || null,
           location: app.location || null,
@@ -329,7 +337,9 @@ router.post("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncHa
           interviews: roundsToJson(rounds),
           interviewDate: earliestRoundDate(rounds),
           interviewReminderEnabled: app.interviewReminderEnabled || false,
+          stageAudits: { create: { tenantId, userId, status } },
         },
+        include: withStageAudits,
       });
 
       // Create initial status history entry
@@ -346,7 +356,7 @@ router.post("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncHa
       jobs.push(job);
     }
     await recordJobActivity(tx, jobs.map(job => ({ tenantId, jobId: job.id, userId, type: "ADDED" as const, toStatus: job.status })));
-    await queueApplicationNotification(tx, tenantId, "JOB_ADDED", "Jobs added", `${jobs.length} application${jobs.length === 1 ? "" : "s"} imported`);
+    await queueApplicationNotification(tx, tenantId, userId, "JOB_ADDED", "Jobs added", `${jobs.length} application${jobs.length === 1 ? "" : "s"} imported`);
     return jobs;
   },
   {
@@ -417,6 +427,9 @@ router.patch("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncH
   if (!status) {
     throw new ValidationError("Status is required");
   }
+  if (!VALID_STATUSES.includes(status)) {
+    throw new ValidationError(`Invalid status "${status}"`);
+  }
 
   // Verify all jobs belong to tenant
   const jobs = await prisma.job.findMany({
@@ -440,24 +453,25 @@ router.patch("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncH
     // Update all jobs
     await tx.job.updateMany({
       where: { id: { in: validIds } },
-      data: { status: status as any },
+      data: { status: status as ApplicationStatus },
     });
 
     // Create status history entries for each
     await tx.jobStatusHistory.createMany({
       data: validIds.map((jobId) => ({
         jobId,
-        status: status as any,
+        status: status as ApplicationStatus,
         changedAt: new Date(),
         changedByUserId: userId,
         notes: `Bulk status change to ${status}`,
       })),
     });
+    await recordStagesReached(tx, validIds.map(jobId => ({ tenantId, jobId, userId, status: status as ApplicationStatus })));
     await recordJobActivity(tx, jobs.filter(job => job.status !== status).map(job => ({
       tenantId, jobId: job.id, userId, type: "UPDATED" as const, fromStatus: job.status, toStatus: status as ApplicationStatus,
     })));
     if (changedCount) {
-      await queueApplicationNotification(tx, tenantId, "JOB_UPDATED", "Jobs updated", `${changedCount} application${changedCount === 1 ? "" : "s"} changed to ${status}`);
+      await queueApplicationNotification(tx, tenantId, userId, "JOB_UPDATED", "Jobs updated", `${changedCount} application${changedCount === 1 ? "" : "s"} changed to ${status}`);
     }
   });
 
@@ -497,8 +511,12 @@ router.put("/tenants/:tenantId/applications/:id", requireTenantMember, validate(
   const requestedSalary = salaryFromRequest(req.body);
 
   const job = await prisma.$transaction(async (tx) => {
+    if (statusChanged) {
+      await recordStagesReached(tx, [{ tenantId, jobId: id, userId, status }]);
+    }
     const updated = await tx.job.update({
       where: { id },
+      include: withStageAudits,
       data: {
         company: company ?? existingJob.company,
         role: role ?? existingJob.role,
@@ -540,7 +558,7 @@ router.put("/tenants/:tenantId/applications/:id", requireTenantMember, validate(
         tenantId, jobId: id, userId, type: "UPDATED",
         ...(statusChanged ? { fromStatus: existingJob.status, toStatus: updated.status } : {}),
       }]);
-      await queueApplicationNotification(tx, tenantId, "JOB_UPDATED", "Job updated", `${updated.role} at ${updated.company}`);
+      await queueApplicationNotification(tx, tenantId, userId, "JOB_UPDATED", "Job updated", `${updated.role} at ${updated.company}`);
     }
     return updated;
   });
@@ -770,6 +788,7 @@ router.patch("/tenants/:tenantId/applications/:id/reminder", requireTenantMember
   const job = await prisma.$transaction(async (tx) => {
     const updated = await tx.job.update({
       where: { id },
+      include: withStageAudits,
       data: {
         followUpDate: followUpDate !== undefined ? (followUpDate ? new Date(followUpDate) : null) : existingJob.followUpDate,
         reminderEnabled: reminderEnabled !== undefined ? reminderEnabled : existingJob.reminderEnabled,
@@ -778,7 +797,7 @@ router.patch("/tenants/:tenantId/applications/:id/reminder", requireTenantMember
     });
     if (applicationChanged(existingJob, updated)) {
       await recordJobActivity(tx, [{ tenantId, jobId: id, userId, type: "UPDATED" }]);
-      await queueApplicationNotification(tx, tenantId, "JOB_UPDATED", "Job updated", `${updated.role} at ${updated.company}`);
+      await queueApplicationNotification(tx, tenantId, userId, "JOB_UPDATED", "Job updated", `${updated.role} at ${updated.company}`);
     }
     return updated;
   });

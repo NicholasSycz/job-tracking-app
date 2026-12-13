@@ -206,7 +206,7 @@ const BulkImportModal: React.FC<Props> = ({ isOpen, onClose, onImport }) => {
   ...
 ]
 
-Valid statuses: INTERESTED, APPLIED, INTERVIEWING, OFFER, REJECTED, GHOSTED
+Valid statuses: INTERESTED, APPLIED, CODING_CHALLENGE, INTERVIEWING, OFFER, REJECTED, GHOSTED
 Valid interviewOutcome values: PENDING, PASSED, FAILED, DECLINED`}
                 </pre>
               </details>

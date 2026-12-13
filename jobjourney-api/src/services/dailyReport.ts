@@ -9,11 +9,11 @@ export const DEFAULT_REPORT_MINUTE = 9 * 60 + 30;
 const RETRY_DELAY = 15 * 60 * 1000;
 
 const STATUS_LABELS: Record<ApplicationStatus, string> = {
-  INTERESTED: "Interested", APPLIED: "Applied", INTERVIEWING: "Interviewing",
+  INTERESTED: "Interested", APPLIED: "Applied", CODING_CHALLENGE: "Coding challenge", INTERVIEWING: "Interviewing",
   OFFER: "Offer", REJECTED: "Rejected", GHOSTED: "Ghosted",
 };
 const STATUS_COLORS: Record<ApplicationStatus, string> = {
-  INTERESTED: "#64748b", APPLIED: "#2563eb", INTERVIEWING: "#d97706",
+  INTERESTED: "#64748b", APPLIED: "#2563eb", CODING_CHALLENGE: "#0891b2", INTERVIEWING: "#d97706",
   OFFER: "#059669", REJECTED: "#e11d48", GHOSTED: "#7c3aed",
 };
 

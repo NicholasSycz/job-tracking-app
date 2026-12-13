@@ -8,6 +8,7 @@ import { NotFoundError, ValidationError } from "../utils/errors";
 import { validate } from "../middleware/validate";
 import { fileLogger } from "../utils/fileLogger";
 import { toJobResponse } from "./applications";
+import { withStageAudits } from "../services/jobStageAudit";
 
 const router = Router();
 
@@ -143,6 +144,7 @@ router.get("/tenants/:tenantId/archives/:id/applications", requireTenantMember, 
   const jobs = await prisma.job.findMany({
     where: { tenantId, archiveId: archive.id },
     orderBy: { dateApplied: "desc" },
+    include: withStageAudits,
   });
 
   res.json(jobs.map(toJobResponse));
@@ -167,7 +169,7 @@ router.post("/tenants/:tenantId/archives/:id/restore", requireTenantOwner, async
   };
 
   const result = await prisma.$transaction(async (tx) => {
-    const jobs = await tx.job.findMany({ where, orderBy: { dateApplied: "desc" } });
+    const jobs = await tx.job.findMany({ where, orderBy: { dateApplied: "desc" }, include: withStageAudits });
     await tx.job.updateMany({ where: { id: { in: jobs.map((j) => j.id) } }, data: { archiveId: null } });
 
     const remaining = await tx.job.count({ where: { archiveId: archive.id } });

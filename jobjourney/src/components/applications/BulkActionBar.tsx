@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Trash2, Loader2, ChevronDown, X } from "lucide-react";
 
 import { ApplicationStatus } from "../../types";
+import { statusLabel } from "../../utils/status";
 
 interface Props {
   selectedCount: number;
@@ -71,7 +72,7 @@ const BulkActionBar: React.FC<Props> = ({
                     onClick={() => handleStatusUpdate(status)}
                     className="min-h-11 w-full px-4 py-2 text-left text-sm text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-900"
                   >
-                    {status}
+                    {statusLabel(status)}
                   </button>
                 ))}
               </div>
