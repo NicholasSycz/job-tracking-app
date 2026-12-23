@@ -5,6 +5,7 @@ import { UserSettings } from '../../types';
 import { useToast } from '../../contexts/ToastContext';
 import { apiService } from '../../services/apiService';
 import { DEFAULT_JOB_SOURCES } from '../../constants';
+import { findJobSource } from '../../utils/jobSource';
 import ListEditor from './ListEditor';
 import { slugify } from './slugify';
 
@@ -31,9 +32,9 @@ const JobSourcesSection: React.FC<Props> = ({ userSettings, onUpdateSettings }) 
   const handleAdd = () => {
     const label = newLabel.trim();
     if (!label) return;
-    const value = newValue.trim() || slugify(label);
-    if (jobSources.find(s => s.value === value)) {
-      showError('Duplicate', 'A source with that value already exists.');
+    const value = newValue.trim() || slugify(label) || label;
+    if (findJobSource(jobSources, label) || findJobSource(jobSources, value)) {
+      showError('Duplicate', 'A source with that label or value already exists.');
       return;
     }
     setJobSources(prev => [...prev, { value, label }]);
@@ -60,7 +61,7 @@ const JobSourcesSection: React.FC<Props> = ({ userSettings, onUpdateSettings }) 
       iconClass="bg-violet-100 dark:bg-violet-900/30"
       title="Job Sources"
       description="Customize the job board options shown in the application form"
-      items={jobSources.map(s => ({ key: s.value, label: s.label, secondary: s.value }))}
+      items={jobSources.map(s => ({ key: s.value, label: s.label, secondary: s.value === s.label ? undefined : s.value }))}
       onRemove={key => setJobSources(prev => prev.filter(s => s.value !== key))}
       onReset={() => setJobSources(DEFAULT_JOB_SOURCES)}
       isSaving={isSaving}

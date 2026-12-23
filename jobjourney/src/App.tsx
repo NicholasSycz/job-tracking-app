@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 
-import { JobApplication, ViewType } from "./types";
+import { JobApplication, JobApplicationCreateInput, ViewType } from "./types";
 import DashboardView from "./components/DashboardView";
 import ApplicationsView from "./components/ApplicationsView";
 import AnalyticsView from "./components/AnalyticsView";
@@ -28,6 +28,7 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
   const { showError } = useToast();
   const { theme, toggleTheme } = useTheme();
   const darkMode = theme === "dark";
+  const active = useRef(true);
 
   const {
     applications,
@@ -51,7 +52,13 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
     updateGoalMet,
   } = useGoals();
 
-  const { userSettings, setUserSettings, load: loadSettings } = useSettings();
+  const {
+    userSettings,
+    setUserSettings,
+    load: loadSettings,
+    rememberJobSource,
+    isSavingSource,
+  } = useSettings(active);
 
   const {
     calendarEvents,
@@ -71,7 +78,6 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
   const [searchQuery, setSearchQuery] = useState("");
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
-  const active = useRef(true);
 
   useEffect(() => {
     active.current = true;
@@ -149,6 +155,13 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
   }, []);
 
   const closeModal = useCallback(() => setIsModalOpen(false), []);
+
+  const handleSaveApplication = async (job: JobApplication | JobApplicationCreateInput) => {
+    await saveApplication(job);
+    if (job.source && job.source !== editingJob?.source) {
+      await rememberJobSource(job.source);
+    }
+  };
 
   const handleSignOut = useCallback(async () => {
     try {
@@ -260,9 +273,9 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
       <JobModal
         isOpen={isModalOpen}
         onClose={closeModal}
-        onSave={saveApplication}
+        onSave={handleSaveApplication}
         editingJob={editingJob}
-        isSaving={isSaving}
+        isSaving={isSaving || isSavingSource}
         jobSources={userSettings?.jobSources ?? null}
         recruitingServices={userSettings?.recruitingServices ?? null}
         interviewTypes={userSettings?.interviewTypes ?? null}

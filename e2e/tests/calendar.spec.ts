@@ -152,7 +152,7 @@ test.describe('Calendar', () => {
   });
 
   test.describe('Job interview on calendar', () => {
-    test('should show interview chip for an application with an interview date', async ({ page }) => {
+    test('should open the application from its interview chip and save a new source', async ({ page }) => {
       // First go to calendar to find out the current displayed month
       await goToCalendar(page);
       const interviewDate = await calendarMonthDate(page, 14);
@@ -168,7 +168,15 @@ test.describe('Calendar', () => {
 
       // Navigate back to calendar — interview chip should appear
       await goToCalendar(page);
-      await expect(page.getByRole('button', { name: /Calendar Corp.*Interview/i })).toBeVisible({ timeout: 5000 });
+      const interview = page.getByRole('button', { name: /Calendar Corp.*Interview/i });
+      await interview.click();
+      const source = page.getByPlaceholder('Select or type a source…');
+      await source.fill('Campus Fair');
+      await page.getByRole('button', { name: 'Save Details' }).click();
+      await expect(page.getByRole('dialog')).toBeHidden();
+      await interview.click();
+      await expect(source).toHaveValue('Campus Fair');
+      await expect(page.locator('#job-sources-datalist option[value="Campus Fair"]')).toHaveCount(1);
     });
   });
 });

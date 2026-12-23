@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { X, Save, Link2, MapPin, DollarSign, Calendar, Briefcase, Loader2, Bell, Clock } from 'lucide-react';
-import { JobApplication, JobApplicationCreateInput, ApplicationStatus, InterviewRound, JobSource } from '../types';
+import { JobApplication, JobApplicationCreateInput, ApplicationStatus, InterviewRound } from '../types';
 import { DEFAULT_JOB_SOURCES, DEFAULT_RECRUITING_SERVICES, DEFAULT_INTERVIEW_TYPES } from '../constants';
 import { getInterviews } from '../utils/interview';
+import { findJobSource } from '../utils/jobSource';
 import { statusLabel } from '../utils/status';
 import StatusHistory from './StatusHistory';
 import InterviewRoundsEditor from './job/InterviewRoundsEditor';
@@ -70,7 +71,6 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
         salary: editingJob.salary ?? '',
         link: editingJob.link ?? '',
         notes: editingJob.notes ?? '',
-        source: editingJob.source,
         externalJobId: editingJob.externalJobId,
         followUpDate: editingJob.followUpDate ?? '',
         reminderEnabled: editingJob.reminderEnabled ?? false,
@@ -112,6 +112,7 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
   if (!isOpen) return null;
 
   const salaryError = salaryDraftError(salaryDraft);
+  const storedSource = resolvedSources.find(s => s.value === editingJob?.source);
 
   // Structured fields are always sent so the server doesn't re-parse the text.
   // The text is kept as originally written unless the salary was edited.
@@ -133,6 +134,12 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
 
   const handleSave = async () => {
     if (!formData.company || !formData.role || salaryError) return;
+    // Resolve the label only on submit so typing never replaces part of the input.
+    // An untouched edit keeps the stored value, even if it was removed from Settings.
+    const typed = formData.source?.trim();
+    const source = typed === undefined
+      ? editingJob?.source
+      : findJobSource(resolvedSources, typed)?.value ?? typed;
     const salaryFields = salaryPayload();
     if (salaryFields.salaryMin != null) rememberCurrency(salaryFields.salaryCurrency);
 
@@ -154,6 +161,7 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
         await onSave({
           ...formData,
           ...salaryFields,
+          source,
           id: editingJob.id,
           interviews: cleanInterviews,
         } as JobApplication);
@@ -169,6 +177,7 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
           ...salaryFields,
           link: formData.link,
           notes: formData.notes,
+          source: source || undefined,
           followUpDate: formData.followUpDate || undefined,
           reminderEnabled: formData.reminderEnabled,
           interviewReminderEnabled: formData.interviewReminderEnabled,
@@ -245,12 +254,8 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
                 <input
                   type="text"
                   list="job-sources-datalist"
-                  value={resolvedSources.find(s => s.value === formData.source)?.label ?? formData.source ?? ''}
-                  onChange={e => {
-                    const typed = e.target.value;
-                    const match = resolvedSources.find(s => s.label === typed);
-                    setFormData(p => ({ ...p, source: (match?.value ?? typed) as JobSource }));
-                  }}
+                  value={formData.source ?? storedSource?.label ?? editingJob?.source ?? ''}
+                  onChange={e => setFormData(p => ({ ...p, source: e.target.value }))}
                   placeholder="Select or type a source…"
                   className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/20 rounded-xl outline-none transition-all text-slate-800 dark:text-slate-200 text-sm"
                 />
@@ -258,7 +263,7 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
                   {resolvedSources.map(({ value, label }) => (
                     <option key={value} value={label} />
                   ))}
-                  {formData.source === 'extension' && !resolvedSources.find(s => s.value === 'extension') && (
+                  {editingJob?.source === 'extension' && !storedSource && (
                     <option value="Extension" />
                   )}
                 </datalist>

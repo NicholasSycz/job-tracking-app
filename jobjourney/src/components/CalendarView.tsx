@@ -5,7 +5,6 @@ import { getInterviews } from '../utils/interview';
 import { DEFAULT_INTERVIEW_TYPES } from '../constants';
 import { useTheme } from '../contexts/ThemeContext';
 import EventModal from './EventModal';
-import JobModal from './JobModal';
 
 interface Props {
   applications: JobApplication[];
@@ -67,8 +66,6 @@ const CalendarView: React.FC<Props> = ({ applications, calendarEvents, onEditJob
   const [isEventModalOpen, setIsEventModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | undefined>();
   const [defaultEventDate, setDefaultEventDate] = useState<string | undefined>();
-  const [isJobModalOpen, setIsJobModalOpen] = useState(false);
-  const [editingJob, setEditingJob] = useState<JobApplication | undefined>();
   const [isSaving, setIsSaving] = useState(false);
 
   const prevMonth = () => {
@@ -180,8 +177,7 @@ const CalendarView: React.FC<Props> = ({ applications, calendarEvents, onEditJob
     if (dayEvent.source === 'calendar' && dayEvent.calendarEvent) {
       openEditEvent(dayEvent.calendarEvent);
     } else if (dayEvent.job) {
-      setEditingJob(dayEvent.job);
-      setIsJobModalOpen(true);
+      onEditJob(dayEvent.job);
     }
   };
 
@@ -374,16 +370,6 @@ const CalendarView: React.FC<Props> = ({ applications, calendarEvents, onEditJob
         applications={applications}
         isSaving={isSaving}
       />
-
-      {/* Job Modal (for editing interview/followup job records) */}
-      {editingJob && (
-        <JobModal
-          isOpen={isJobModalOpen}
-          onClose={() => { setIsJobModalOpen(false); setEditingJob(undefined); }}
-          onSave={async (job) => { onEditJob(job as JobApplication); setIsJobModalOpen(false); }}
-          editingJob={editingJob}
-        />
-      )}
     </div>
   );
 };
