@@ -18,8 +18,6 @@ export enum InterviewOutcome {
 
 export type SalaryPeriod = 'HOURLY' | 'MONTHLY' | 'YEARLY';
 
-export type JobSource = 'other' | 'linkedin' | 'indeed' | 'ycombinator' | 'gittap' | 'gaijinpot' | 'weworkremotely' | 'extension';
-
 export interface InterviewRound {
   id: string;                   // stable id (crypto.randomUUID())
   type: string;                 // value from configurable interview types; '' = unspecified
@@ -44,7 +42,7 @@ export interface JobApplication {
   salaryPeriod?: SalaryPeriod;
   link?: string;
   notes?: string;
-  source?: JobSource;
+  source?: string;              // configured source value or a free-text entry
   externalJobId?: string;
   followUpDate?: string;
   reminderEnabled?: boolean;

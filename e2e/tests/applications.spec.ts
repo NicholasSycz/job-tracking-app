@@ -54,19 +54,79 @@ test.describe('Applications', () => {
       await expect(page.getByRole('button', { name: /save/i })).toBeEnabled();
     });
 
-    test('should accept free-text in the source field', async ({ page }) => {
+    test('should save a selected source on the first save', async ({ page }) => {
       await page.getByRole('button', { name: 'Applications' }).click();
       await openNewModal(page, 'Source Test Co', 'Dev');
-
       const sourceInput = page.getByPlaceholder('Select or type a source…');
-      // Use pressSequentially so React processes each keystroke before save
-      await sourceInput.click();
-      await sourceInput.pressSequentially('AngelList');
-      await expect(sourceInput).toHaveValue('AngelList');
+      await sourceInput.fill('We Work Remotely');
+      const created = page.waitForResponse(response =>
+        response.url().endsWith('/applications') && response.request().method() === 'POST');
+      await page.getByRole('button', { name: 'Save Details' }).click();
+      const application = await (await created).json();
+      expect(application.source).toBe('weworkremotely');
 
-      await page.getByRole('button', { name: /save/i }).click();
-      await expect(page.getByText('Application Added')).toBeVisible({ timeout: 5000 });
-      await expect(page.getByText('Source Test Co', { exact: true })).toBeVisible();
+      await page.goto('/?view=applications');
+      await page.getByRole('button', { name: 'Edit Dev at Source Test Co' }).click();
+      await expect(sourceInput).toHaveValue('We Work Remotely');
+    });
+
+    test('should remember a typed source for future applications and edits', async ({ page }) => {
+      await page.getByRole('button', { name: 'Applications' }).click();
+      await openNewModal(page, 'Source Test Co', 'Dev');
+      const sourceInput = page.getByPlaceholder('Select or type a source…');
+      await sourceInput.fill('  AngelList  ');
+      await page.getByRole('button', { name: 'Save Details' }).click();
+      await expect(page.getByRole('dialog')).toBeHidden();
+
+      await openNewModal(page, 'Second Co', 'Dev');
+      const angelList = page.locator('#job-sources-datalist option[value="AngelList" i]');
+      await expect(angelList).toHaveCount(1);
+      await expect(sourceInput).toHaveValue('');
+      await sourceInput.fill('angellist');
+      await page.getByRole('button', { name: 'Save Details' }).click();
+      await expect(page.getByRole('dialog')).toBeHidden();
+
+      await page.goto('/?view=applications');
+      await page.getByRole('button', { name: 'Edit Dev at Source Test Co' }).click();
+      await expect(sourceInput).toHaveValue('AngelList');
+      await sourceInput.fill('Local Meetup');
+      await page.getByRole('button', { name: 'Save Details' }).click();
+      await expect(page.getByRole('dialog')).toBeHidden();
+
+      await page.reload();
+      await page.getByRole('button', { name: 'Edit Dev at Second Co' }).click();
+      await expect(sourceInput).toHaveValue('AngelList');
+      await expect(angelList).toHaveCount(1);
+      await expect(page.locator('#job-sources-datalist option[value="Local Meetup"]')).toHaveCount(1);
+      await expect(page.locator('#job-sources-datalist option[value="LinkedIn"]')).toHaveCount(1);
+    });
+
+    test('should only add a source after the application saves and keep the job if settings fail', async ({ page }) => {
+      await openNewModal(page, 'Retry Co', 'Dev');
+      const source = page.getByPlaceholder('Select or type a source…');
+      await source.fill('Community Board');
+      let settingsWrites = 0;
+      await page.route('**/api/settings', route => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        settingsWrites++;
+        return route.fulfill({ status: 503, json: { error: 'Settings unavailable' } });
+      });
+      await page.route('**/api/tenants/*/applications', route =>
+        route.fulfill({ status: 503, json: { error: 'Save failed' } }), { times: 1 });
+
+      const save = page.getByRole('button', { name: 'Save Details' });
+      await save.click();
+      await expect(page.getByText('Save Failed', { exact: true })).toBeVisible();
+      await expect(source).toHaveValue('Community Board');
+      expect(settingsWrites).toBe(0);
+
+      await save.click();
+      await expect(page.getByText(/couldn't add the source/i)).toBeVisible();
+      await expect(page.getByRole('dialog')).toBeHidden();
+      expect(settingsWrites).toBe(1);
+      await page.goto('/?view=applications');
+      await page.getByRole('button', { name: 'Edit Dev at Retry Co' }).click();
+      await expect(source).toHaveValue('Community Board');
     });
   });
 
