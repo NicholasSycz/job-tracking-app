@@ -1,6 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
 
-// Layout and navigation checks use synthetic data and never touch the Pi or its database.
+// Layout and navigation checks use synthetic data and never touch a live deployment.
 async function openSession(page: Page) {
   await page.addInitScript(() => {
     localStorage.setItem('auth_token', 'mobile-test');

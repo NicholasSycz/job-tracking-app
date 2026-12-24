@@ -1,86 +1,24 @@
-import React, { useState, useEffect } from 'react';
-import { getAuthState } from '../shared/storage';
-import type { AuthState, ScrapedJobData } from '../shared/types';
+import { useEffect, useState } from 'react';
+import { getAccount } from '../shared/storage';
+import { STORAGE_KEYS } from '../shared/constants';
+import type { ConnectedAccount } from '../shared/types';
 import LoginView from './components/LoginView';
 import MainView from './components/MainView';
 
-const App: React.FC = () => {
-  const [authState, setAuthState] = useState<AuthState | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [scrapedJob, setScrapedJob] = useState<ScrapedJobData | null>(null);
+export default function App() {
+  const [account, setAccount] = useState<ConnectedAccount | null>();
 
   useEffect(() => {
-    loadAuthState();
-    requestScrapedData();
+    const load = () => void getAccount().then(setAccount);
+    const changed = (changes: Record<string, chrome.storage.StorageChange>) => {
+      if (changes[STORAGE_KEYS.ACCOUNT]) load();
+    };
+    load();
+    chrome.storage.local.onChanged.addListener(changed);
+    return () => chrome.storage.local.onChanged.removeListener(changed);
   }, []);
 
-  const loadAuthState = async () => {
-    try {
-      const state = await getAuthState();
-      setAuthState(state);
-    } catch (error) {
-      console.error('Failed to load auth state:', error);
-      setAuthState({
-        token: null,
-        user: null,
-        tenantId: null,
-        isAuthenticated: false,
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const requestScrapedData = async () => {
-    try {
-      // Request scraped data from content script on current tab
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (tab.id) {
-        chrome.tabs.sendMessage(tab.id, { type: 'SCRAPE_JOB' }, (response) => {
-          if (response?.success && response.data) {
-            setScrapedJob(response.data);
-          }
-        });
-      }
-    } catch (error) {
-      // Content script may not be loaded on this page - that's ok
-      console.log('Could not request scraped data:', error);
-    }
-  };
-
-  const handleLoginSuccess = (state: AuthState) => {
-    setAuthState(state);
-  };
-
-  const handleLogout = () => {
-    setAuthState({
-      token: null,
-      user: null,
-      tenantId: null,
-      isAuthenticated: false,
-    });
-  };
-
-  if (loading) {
-    return (
-      <div className="min-h-[500px] flex items-center justify-center bg-white dark:bg-slate-950">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-600"></div>
-      </div>
-    );
-  }
-
-  if (!authState?.isAuthenticated) {
-    return <LoginView onLoginSuccess={handleLoginSuccess} />;
-  }
-
-  return (
-    <MainView
-      authState={authState}
-      scrapedJob={scrapedJob}
-      onLogout={handleLogout}
-      onJobSaved={() => setScrapedJob(null)}
-    />
-  );
-};
-
-export default App;
+  if (account === undefined) return <div className="p-6 text-sm text-slate-500">Opening JobJourney…</div>;
+  if (!account) return <LoginView />;
+  return <MainView account={account} key={account.user.id} />;
+}

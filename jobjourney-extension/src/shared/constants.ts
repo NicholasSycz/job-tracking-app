@@ -1,11 +1,11 @@
 // API Configuration
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000';
+export const APP_URL = import.meta.env.VITE_APP_URL;
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
+export const APPLICATIONS_URL = APP_URL + '/?view=applications';
 
 // Storage keys
 export const STORAGE_KEYS = {
-  AUTH_TOKEN: 'auth_token',
-  TENANT_ID: 'tenant_id',
-  USER: 'user',
+  ACCOUNT: 'connected_account',
   SETTINGS: 'extension_settings',
 } as const;
 
@@ -44,21 +44,4 @@ export const STATUS_COLORS = {
   OFFER: { bg: 'bg-emerald-100 dark:bg-emerald-900/30', text: 'text-emerald-700 dark:text-emerald-400' },
   REJECTED: { bg: 'bg-red-100 dark:bg-red-900/30', text: 'text-red-700 dark:text-red-400' },
   GHOSTED: { bg: 'bg-slate-100 dark:bg-slate-800', text: 'text-slate-500 dark:text-slate-400' },
-} as const;
-
-// Job site patterns for detection
-export const JOB_SITE_PATTERNS = {
-  linkedin: [
-    /linkedin\.com\/jobs\/view\//,
-    /linkedin\.com\/jobs\/collections\//,
-  ],
-  indeed: [
-    /indeed\.com\/viewjob/,
-    /indeed\.com\/jobs\?/,
-    /indeed\.com\/rc\/clk/,
-  ],
-  glassdoor: [
-    /glassdoor\.com\/job-listing\//,
-    /glassdoor\.com\/Job\//,
-  ],
 } as const;

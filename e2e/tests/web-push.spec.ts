@@ -218,7 +218,7 @@ test('service worker displays pushes and restricts click destinations to JobJour
     URL,
     self: {
       addEventListener: (type: string, handler: (event: any) => void) => { handlers[type] = handler; },
-      location: { origin: 'https://pi-server.local' },
+      location: { origin: 'https://jobjourney.example.test' },
       registration: { showNotification: async (title: string, options: unknown) => { displayed.push({ title, options }); } },
       clients: { matchAll: async () => [], openWindow: async (url: string) => { opened.push(url); } },
     },
@@ -232,7 +232,7 @@ test('service worker displays pushes and restricts click destinations to JobJour
   await finished;
   handlers.notificationclick({ notification: { close() {}, data: { url: 'https://untrusted.example/' } }, waitUntil: (promise: Promise<unknown>) => { finished = promise; } });
   await finished;
-  expect(opened).toEqual(['https://pi-server.local/?view=calendar', 'https://pi-server.local/']);
+  expect(opened).toEqual(['https://jobjourney.example.test/?view=calendar', 'https://jobjourney.example.test/']);
   handlers.push({ data: { json: () => { throw Error('Invalid JSON'); } }, waitUntil: (promise: Promise<unknown>) => { finished = promise; } });
   await finished;
   expect(displayed[1].title).toBe('JobJourney');

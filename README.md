@@ -2,6 +2,8 @@
 
 A full-stack web application for tracking job applications during your job search. Built with React, Express, TypeScript, and PostgreSQL.
 
+The [JobJourney Chrome extension](jobjourney-extension/README.md) saves postings to your dashboard directly from a job page.
+
 ## Tech Stack
 
 **Frontend**
@@ -33,6 +35,7 @@ A full-stack web application for tracking job applications during your job searc
 job-tracking-app/
 ├── jobjourney/          # React frontend
 ├── jobjourney-api/      # Express backend
+├── jobjourney-extension/ # Chrome extension for capturing job postings
 └── e2e/                 # Playwright end-to-end tests
 ```
 
@@ -229,11 +232,14 @@ npm start
 - Rate limiting for API protection
 - Opt-in daily email report: applications, rejections and pace for the day before
 
-## Web push notifications on the Raspberry Pi
+## Web push notifications on a self-hosted server
 
-Web push has no subscription fee. JobJourney stays on your home network, but the Pi
+Web push has no subscription fee. JobJourney can stay on your home network. The server
 and phones need internet access to contact the browser's push service (Apple's APNs
 on iPhone). For email, see [Daily email report](#daily-email-report) below.
+
+The examples use `jobjourney.local`. Replace it with your server's hostname
+in the local configuration files and in the deployed copy of the Caddyfile.
 
 ### Configure the backend
 
@@ -258,27 +264,27 @@ Copy the generated keys into the backend `.env` and set a real contact email:
 WEB_PUSH_PUBLIC_KEY=<generated publicKey>
 WEB_PUSH_PRIVATE_KEY=<generated privateKey>
 WEB_PUSH_SUBJECT=mailto:your-email@example.com
-FRONTEND_URL=https://pi-server.local
-CORS_ORIGINS=https://pi-server.local
+FRONTEND_URL=https://jobjourney.local
+CORS_ORIGINS=https://jobjourney.local
 ```
 
 Keep the same key pair across restarts and deployments. The private key stays on
 the backend. If you rotate keys, each phone must enable notifications again.
 Restart the backend after configuring these values. The reminder worker runs in
-the API process every minute; keep that process running on the Pi.
+the API process every minute. Keep that process running on the server.
 
 ### Enable trusted HTTPS
 
-iPhone web push cannot use `http://pi-server.local/`. Use
-`https://pi-server.local/` with a certificate both phones trust. A free local
+iPhone web push requires HTTPS. Use
+`https://jobjourney.local/` with a certificate your devices trust. A free local
 option is [Caddy's internal certificate authority](https://caddyserver.com/docs/automatic-https#local-https).
 The example [Caddyfile](deployment/Caddyfile) serves the frontend and proxies API,
 auth, and avatar requests to port 4000 on the same origin.
 
-1. Install Caddy on the Pi using its [installation instructions](https://caddyserver.com/docs/install).
-   Integrate the example into your current web-server setup; ports 80/443 may
+1. Install Caddy on the server using its [installation instructions](https://caddyserver.com/docs/install).
+   Integrate the example into your current web server setup. Ports 80 and 443 may
    already be occupied by the server currently serving JobJourney.
-2. Set `VITE_API_BASE_URL=https://pi-server.local` in `jobjourney/.env.local`, then
+2. Set `VITE_API_BASE_URL=https://jobjourney.local` in `jobjourney/.env.local`, then
    run `npm ci` and `npm run build` in `jobjourney/`.
 3. Copy the contents of `jobjourney/dist/` to `/srv/jobjourney/dist/`, or change the
    `root` path in the Caddyfile. Ensure the Caddy service can read that directory.
@@ -289,8 +295,8 @@ auth, and avatar requests to port 4000 on the same origin.
    the CA private key. Then open **Settings → General → About → Certificate Trust
    Settings** and enable full trust for that root certificate, as described in
    [Apple's instructions](https://support.apple.com/en-us/102390).
-6. Confirm Safari opens `https://pi-server.local/` without a certificate warning.
-   Keep the service on your LAN; router port forwarding is not required.
+6. Confirm Safari opens `https://jobjourney.local/` without a certificate warning.
+   You can keep the service on your LAN without router port forwarding.
 
 Both the frontend and API must use HTTPS from the phone's perspective; an HTTPS
 page cannot call the old HTTP API URL. The same-origin proxy above handles this.
@@ -300,7 +306,7 @@ HTTP and HTTPS also have separate login storage, so sign in again after switchin
 
 On iOS 16.4 or later:
 
-1. In Safari, visit `https://pi-server.local/` and choose **Share → Add to Home Screen**.
+1. In Safari, visit `https://jobjourney.local/` and choose **Share → Add to Home Screen**.
 2. Open JobJourney from its Home Screen icon and sign in.
 3. Open **Settings → Notifications → Enable on this device**, then allow notifications.
 4. Use **Send test notification** and confirm the phone receives it.
@@ -335,7 +341,7 @@ Signing out or choosing **Disable on this device** stops future delivery to that
   service accepted the message, not that a person read it. In the rare case of a
   server crash between sending and recording success, a retry may occur.
 - Notification taps open Applications or Calendar. Opening those views still
-  requires connectivity to the Pi; iPhone Focus settings can delay visible alerts.
+  requires connectivity to the server. iPhone Focus settings can delay visible alerts.
 
 Without VAPID configuration, notification settings explain that setup is needed,
 and the worker stays disabled. No external push service is contacted by the tests.
@@ -361,7 +367,7 @@ Any SMTP provider works. Gmail is free (about 500 emails a day):
 
 1. Turn on 2-Step Verification for the Google account, then create an app password
    under Google Account > Security > App passwords.
-2. Add to `jobjourney-api/.env` on the Pi:
+2. Set the following values in `jobjourney-api/.env` on the server.
 
    ```env
    SMTP_HOST=smtp.gmail.com

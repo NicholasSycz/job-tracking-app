@@ -46,6 +46,8 @@ pnpm-debug.log*
 # Production builds
 **/dist/
 **/build/
+# Packaged extensions include the configured dashboard address.
+JobJourney-*.zip
 
 # --- TypeScript ---
 *.tsbuildinfo

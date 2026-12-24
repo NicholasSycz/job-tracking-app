@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { settingsMessages } from '../../shared/messaging';
-import { REMINDER_PRESETS } from '../../shared/constants';
+import { APP_URL, REMINDER_PRESETS } from '../../shared/constants';
 import type { ExtensionSettings } from '../../shared/types';
 
 const SettingsView: React.FC = () => {
@@ -52,7 +52,7 @@ const SettingsView: React.FC = () => {
         <h3 className="text-sm font-semibold text-slate-800 dark:text-white">Notifications</h3>
 
         <label className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-900 rounded-lg cursor-pointer">
-          <span className="text-sm text-slate-700 dark:text-slate-300">Enable reminders</span>
+          <span className="text-sm text-slate-700 dark:text-slate-300">Reminders while JobJourney is open</span>
           <input
             type="checkbox"
             checked={settings.notificationsEnabled}
@@ -92,9 +92,9 @@ const SettingsView: React.FC = () => {
 
         <label className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-900 rounded-lg cursor-pointer">
           <div>
-            <span className="text-sm text-slate-700 dark:text-slate-300">Auto-detect jobs</span>
+            <span className="text-sm text-slate-700 dark:text-slate-300">One-click save button</span>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Show save button on job pages
+              Show on supported job boards
             </p>
           </div>
           <input
@@ -109,11 +109,11 @@ const SettingsView: React.FC = () => {
       {/* Version Info */}
       <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
         <p className="text-xs text-slate-400 dark:text-slate-500 text-center">
-          JobJourney Extension v1.0.0
+          JobJourney Extension v{chrome.runtime.getManifest().version}
         </p>
         <p className="text-xs text-slate-400 dark:text-slate-500 text-center mt-1">
           <a
-            href="http://localhost:3000"
+            href={APP_URL}
             target="_blank"
             rel="noopener noreferrer"
             className="text-emerald-600 hover:text-emerald-700"

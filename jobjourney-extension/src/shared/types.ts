@@ -1,3 +1,5 @@
+import type { SalaryPeriod } from '../../../jobjourney/src/types';
+
 // Application status enum (matches backend)
 export enum ApplicationStatus {
   INTERESTED = 'INTERESTED',
@@ -9,23 +11,29 @@ export enum ApplicationStatus {
   GHOSTED = 'GHOSTED',
 }
 
+export interface SalaryFields {
+  salary?: string;
+  salaryMin?: number | null;
+  salaryMax?: number;
+  salaryCurrency?: string;
+  salaryPeriod?: SalaryPeriod;
+}
+
 // Scraped job data from content scripts
-export interface ScrapedJobData {
+export interface ScrapedJobData extends SalaryFields {
   company: string;
   role: string;
   location?: string;
-  salary?: string;
   description?: string;
   link: string;
   externalJobId?: string;
   source: JobSource;
 }
 
-// Job source enum
-export type JobSource = 'linkedin' | 'indeed' | 'glassdoor' | 'manual' | 'extension';
+export type JobSource = string;
 
 // Full job application (matches backend response)
-export interface JobApplication {
+export interface JobApplication extends SalaryFields {
   id: string;
   company: string;
   role: string;
@@ -33,7 +41,6 @@ export interface JobApplication {
   dateApplied: string;
   description: string;
   location: string;
-  salary?: string;
   link?: string;
   notes?: string;
   source?: JobSource;
@@ -47,14 +54,13 @@ export interface JobApplication {
 }
 
 // Create job request (for API)
-export interface CreateJobRequest {
+export interface CreateJobRequest extends SalaryFields {
   company: string;
   role: string;
   status?: ApplicationStatus;
   dateApplied?: string;
   description?: string;
   location?: string;
-  salary?: string;
   link?: string;
   notes?: string;
   source?: JobSource;
@@ -73,19 +79,10 @@ export interface AuthUser {
   avatar?: string;
 }
 
-// Login response
-export interface LoginResponse {
-  token: string;
+export interface ConnectedAccount {
   user: AuthUser;
   tenantId: string;
-}
-
-// Auth state stored in chrome.storage
-export interface AuthState {
-  token: string | null;
-  user: AuthUser | null;
-  tenantId: string | null;
-  isAuthenticated: boolean;
+  origin: string;
 }
 
 // Extension settings
@@ -98,11 +95,8 @@ export interface ExtensionSettings {
 
 // Message types for communication between content scripts and background worker
 export type MessageType =
-  | 'SCRAPE_JOB'
   | 'SAVE_JOB'
-  | 'CHECK_DUPLICATE'
-  | 'GET_AUTH_STATE'
-  | 'LOGIN'
+  | 'CONNECT'
   | 'LOGOUT'
   | 'GET_SETTINGS'
   | 'UPDATE_SETTINGS'
@@ -124,7 +118,7 @@ export interface MessageResponse<T = unknown> {
 
 // Reminder data
 export interface ReminderData {
-  applicationId: string;
+  id: string;
   company: string;
   role: string;
   followUpDate: string;
