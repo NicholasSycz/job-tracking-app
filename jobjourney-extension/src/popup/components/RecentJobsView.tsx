@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { jobMessages } from '../../shared/messaging';
-import { STATUS_COLORS } from '../../shared/constants';
+import { APPLICATIONS_URL, STATUS_COLORS } from '../../shared/constants';
 import { ApplicationStatus } from '../../shared/types';
 import type { JobApplication } from '../../shared/types';
+import { formatSalary } from '../../../../jobjourney/src/utils/salary';
 
 const RecentJobsView: React.FC = () => {
   const [jobs, setJobs] = useState<JobApplication[]>([]);
@@ -107,6 +108,7 @@ const RecentJobsView: React.FC = () => {
       {jobs.map((job) => {
         const colors = STATUS_COLORS[job.status] || STATUS_COLORS.INTERESTED;
         const isUpdating = updatingId === job.id;
+        const pay = job.salaryMin != null ? formatSalary({ ...job, salaryMin: job.salaryMin }, false) : job.salary;
 
         return (
           <div
@@ -163,6 +165,7 @@ const RecentJobsView: React.FC = () => {
               )}
             </div>
 
+            {pay && <p className="mt-2 text-xs text-slate-600 dark:text-slate-300 break-words">{pay}</p>}
             {job.location && (
               <p className="mt-1.5 text-[10px] text-slate-400 dark:text-slate-500 flex items-center gap-1">
                 <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -177,7 +180,7 @@ const RecentJobsView: React.FC = () => {
       })}
 
       <a
-        href="http://localhost:3000"
+        href={APPLICATIONS_URL}
         target="_blank"
         rel="noopener noreferrer"
         className="block mt-3 p-2 text-center text-sm text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 rounded-lg transition-colors"

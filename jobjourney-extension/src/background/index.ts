@@ -1,276 +1,118 @@
-import { ALARM_NAMES, ALARM_INTERVALS } from '../shared/constants';
-import {
-  getAuthState,
-  setAuthState,
-  clearAuthState,
-  getSettings,
-  setSettings,
-} from '../shared/storage';
-import { authApi, applicationsApi, remindersApi, ApiError } from './api';
-import type {
-  Message,
-  MessageResponse,
-  CreateJobRequest,
-  ExtensionSettings,
-} from '../shared/types';
+import { ALARM_NAMES, ALARM_INTERVALS, APPLICATIONS_URL } from '../shared/constants';
+import { getAccount, setAccount, disconnect, getSettings, setSettings } from '../shared/storage';
+import { connect, saveJob, listJobs, updateJob, remindersApi } from './api';
+import { ApplicationStatus, type Message, type ExtensionSettings, type CreateJobRequest } from '../shared/types';
 
-// Initialize alarms on extension install/update
-chrome.runtime.onInstalled.addListener(() => {
-  console.log('JobJourney Extension installed');
-
-  // Set up reminder check alarm
-  chrome.alarms.create(ALARM_NAMES.CHECK_REMINDERS, {
+chrome.runtime.onInstalled.addListener(async () => {
+  await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+  // Remove credentials from earlier localhost-only versions.
+  await chrome.storage.local.remove(['auth_token', 'tenant_id', 'user']);
+  await chrome.alarms.create(ALARM_NAMES.CHECK_REMINDERS, {
     periodInMinutes: ALARM_INTERVALS.CHECK_REMINDERS,
   });
 });
 
-// Handle alarms
-chrome.alarms.onAlarm.addListener(async (alarm) => {
-  if (alarm.name === ALARM_NAMES.CHECK_REMINDERS) {
-    await checkPendingReminders();
-  }
-});
-
-// Check for pending reminders and show notifications
-async function checkPendingReminders() {
-  const authState = await getAuthState();
-  const settings = await getSettings();
-
-  if (!authState.isAuthenticated || !settings.notificationsEnabled) {
-    return;
-  }
-
+chrome.alarms.onAlarm.addListener(async alarm => {
+  if (alarm.name !== ALARM_NAMES.CHECK_REMINDERS) return;
+  const account = await getAccount();
+  if (!account || !(await getSettings()).notificationsEnabled) return;
+  // Poll only an already-open dashboard. Never open tabs for background tasks.
   try {
-    const reminders = await remindersApi.getPending();
-
-    for (const reminder of reminders) {
-      // Show notification for each pending reminder
-      chrome.notifications.create(`reminder-${reminder.applicationId}`, {
-        type: 'basic',
-        iconUrl: chrome.runtime.getURL('icons/icon128.svg'),
-        title: 'Follow Up Reminder',
-        message: `Time to follow up on ${reminder.role} at ${reminder.company}`,
-        buttons: [
-          { title: 'Open App' },
-          { title: 'Snooze 1 day' },
-        ],
-        priority: 2,
-        requireInteraction: true,
+    for (const item of await remindersApi.getPending(account)) {
+      await chrome.notifications.create('reminder-' + item.id, {
+        type: 'basic', iconUrl: chrome.runtime.getURL('icons/jobjourney.png'),
+        title: 'Follow-up reminder', message: 'Follow up on ' + item.role + ' at ' + item.company,
+        buttons: [{ title: 'Open JobJourney' }, { title: 'Snooze 1 day' }],
+        priority: 2, requireInteraction: true,
       });
-
-      // Mark reminder as sent
-      try {
-        await remindersApi.markSent(reminder.applicationId);
-      } catch (error) {
-        console.error('Failed to mark reminder as sent:', error);
-      }
+      await remindersApi.markSent(account, item.id);
     }
-  } catch (error) {
-    console.error('Failed to check reminders:', error);
+  } catch {
+    // The browser may be offline or the dashboard closed. Retry on the next alarm.
   }
+});
+
+async function handleReminder(id: string, action = 0) {
+  if (!id.startsWith('reminder-')) return;
+  if (action === 1) await remindersApi.snooze(id.slice('reminder-'.length), 1);
+  else await chrome.tabs.create({ url: APPLICATIONS_URL });
+  await chrome.notifications.clear(id);
 }
+chrome.notifications.onButtonClicked.addListener(handleReminder);
+chrome.notifications.onClicked.addListener(handleReminder);
 
-// Handle notification button clicks
-chrome.notifications.onButtonClicked.addListener(async (notificationId, buttonIndex) => {
-  const match = notificationId.match(/^reminder-(.+)$/);
-  if (!match) return;
-
-  const applicationId = match[1];
-
-  if (buttonIndex === 0) {
-    // Open - open the JobJourney app
-    chrome.tabs.create({ url: 'http://localhost:3000' });
-  } else if (buttonIndex === 1) {
-    // Snooze - add 1 day to follow-up date
-    try {
-      await remindersApi.snooze(applicationId, 1);
-    } catch (error) {
-      console.error('Failed to snooze reminder:', error);
-    }
-  }
-
-  chrome.notifications.clear(notificationId);
-});
-
-// Handle notification click (not button)
-chrome.notifications.onClicked.addListener((notificationId) => {
-  if (notificationId.startsWith('reminder-')) {
-    chrome.tabs.create({ url: 'http://localhost:3000' });
-    chrome.notifications.clear(notificationId);
-  }
-});
-
-// Handle messages from content scripts and popup
-chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) => {
-  handleMessage(message, sender)
-    .then(sendResponse)
-    .catch((error) => {
-      console.error('Message handler error:', error);
-      sendResponse({
-        success: false,
-        error: error instanceof Error ? error.message : 'Unknown error',
-      });
+const pendingSaves = new Set<string>();
+async function save(data: CreateJobRequest) {
+  const company = data.company.trim();
+  const role = data.role.trim();
+  if (!company || !role) throw new Error('Add a company and job title in the extension.');
+  const link = data.link?.trim();
+  if (link && !/^https?:\/\//i.test(link)) throw new Error('Use an HTTP or HTTPS job posting link.');
+  const key = link || data.externalJobId || JSON.stringify([company, role]);
+  if (pendingSaves.has(key)) throw new Error('Already saving this job.');
+  pendingSaves.add(key);
+  try {
+    const now = new Date();
+    const localDate = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    return await saveJob({
+      ...data, company, role, link, source: data.source?.trim() || 'extension',
+      status: data.status || ApplicationStatus.INTERESTED, dateApplied: data.dateApplied || localDate,
     });
-
-  return true; // Keep message channel open for async response
-});
-
-async function handleMessage(
-  message: Message,
-  _sender: chrome.runtime.MessageSender
-): Promise<MessageResponse> {
-  switch (message.type) {
-    case 'GET_AUTH_STATE': {
-      const authState = await getAuthState();
-      return { success: true, data: authState };
-    }
-
-    case 'LOGIN': {
-      const { email, password } = message.payload as { email: string; password: string };
-      try {
-        const response = await authApi.login(email, password);
-        await setAuthState(response.token, response.tenantId, response.user);
-        return {
-          success: true,
-          data: {
-            token: response.token,
-            user: response.user,
-            tenantId: response.tenantId,
-            isAuthenticated: true,
-          },
-        };
-      } catch (error) {
-        if (error instanceof ApiError) {
-          return { success: false, error: error.message };
-        }
-        throw error;
-      }
-    }
-
-    case 'LOGOUT': {
-      await clearAuthState();
-      return { success: true };
-    }
-
-    case 'GET_SETTINGS': {
-      const settings = await getSettings();
-      return { success: true, data: settings };
-    }
-
-    case 'UPDATE_SETTINGS': {
-      const updates = message.payload as Partial<ExtensionSettings>;
-      await setSettings(updates);
-      const settings = await getSettings();
-      return { success: true, data: settings };
-    }
-
-    case 'SAVE_JOB': {
-      const jobData = message.payload as CreateJobRequest;
-      try {
-        const job = await applicationsApi.create(jobData);
-        return { success: true, data: job };
-      } catch (error) {
-        if (error instanceof ApiError) {
-          return { success: false, error: error.message };
-        }
-        throw error;
-      }
-    }
-
-    case 'CHECK_DUPLICATE': {
-      const { externalJobId, link } = message.payload as {
-        externalJobId?: string;
-        link?: string;
-      };
-      try {
-        const result = await applicationsApi.checkDuplicate(externalJobId, link);
-        return { success: true, data: result };
-      } catch (error) {
-        if (error instanceof ApiError) {
-          return { success: false, error: error.message };
-        }
-        throw error;
-      }
-    }
-
-    case 'SET_REMINDER': {
-      const { applicationId, followUpDate, reminderEnabled } = message.payload as {
-        applicationId: string;
-        followUpDate?: string;
-        reminderEnabled?: boolean;
-      };
-      try {
-        const job = await remindersApi.updateReminder(applicationId, {
-          followUpDate,
-          reminderEnabled,
-        });
-        return { success: true, data: job };
-      } catch (error) {
-        if (error instanceof ApiError) {
-          return { success: false, error: error.message };
-        }
-        throw error;
-      }
-    }
-
-    case 'SNOOZE_REMINDER': {
-      const { applicationId, days } = message.payload as {
-        applicationId: string;
-        days: number;
-      };
-      try {
-        const job = await remindersApi.snooze(applicationId, days);
-        return { success: true, data: job };
-      } catch (error) {
-        if (error instanceof ApiError) {
-          return { success: false, error: error.message };
-        }
-        throw error;
-      }
-    }
-
-    case 'GET_RECENT_JOBS': {
-      const { limit } = (message.payload as { limit?: number }) || {};
-      try {
-        const jobs = await applicationsApi.list();
-        // Sort by dateApplied descending and limit
-        const sortedJobs = jobs
-          .sort((a, b) => new Date(b.dateApplied).getTime() - new Date(a.dateApplied).getTime())
-          .slice(0, limit || 10);
-        return { success: true, data: sortedJobs };
-      } catch (error) {
-        if (error instanceof ApiError) {
-          return { success: false, error: error.message };
-        }
-        throw error;
-      }
-    }
-
-    case 'UPDATE_JOB_STATUS': {
-      const { applicationId, status } = message.payload as {
-        applicationId: string;
-        status: string;
-      };
-      try {
-        const job = await applicationsApi.update(applicationId, { status: status as any });
-        return { success: true, data: job };
-      } catch (error) {
-        if (error instanceof ApiError) {
-          return { success: false, error: error.message };
-        }
-        throw error;
-      }
-    }
-
-    default:
-      return { success: false, error: `Unknown message type: ${message.type}` };
+  } finally {
+    pendingSaves.delete(key);
   }
 }
 
-// Log that background worker is running
-console.log('JobJourney background worker started');
+async function handleMessage({ type, payload }: Message, sender: chrome.runtime.MessageSender) {
+  const popup = sender.url === chrome.runtime.getURL('popup.html');
+  if (sender.id !== chrome.runtime.id || (!popup && type !== 'GET_SETTINGS' && type !== 'SAVE_JOB')) {
+    throw new Error('Open the JobJourney extension.');
+  }
+  switch (type) {
+    case 'CONNECT': {
+      const account = await connect();
+      await setAccount(account);
+      return account;
+    }
+    case 'LOGOUT': return disconnect();
+    case 'GET_SETTINGS': return getSettings();
+    case 'UPDATE_SETTINGS': {
+      await setSettings(payload as Partial<ExtensionSettings>);
+      const enabled = (payload as Partial<ExtensionSettings>).autoScrapeEnabled;
+      if (enabled !== undefined) {
+        // Chrome hides job-board URLs without broad browsing permissions.
+        // Only this extension's own content scripts can receive the update.
+        const tabs = await chrome.tabs.query({});
+        for (const tab of tabs) {
+          if (tab.id) void chrome.tabs.sendMessage(tab.id, { type: 'TOGGLE_BUTTON', enabled }).catch(() => {});
+        }
+      }
+      return getSettings();
+    }
+    case 'SAVE_JOB': return save(payload as CreateJobRequest);
+    case 'GET_RECENT_JOBS': {
+      const { limit } = payload as { limit?: number };
+      return (await listJobs()).sort((a, b) => b.dateApplied.localeCompare(a.dateApplied)).slice(0, limit || 10);
+    }
+    case 'UPDATE_JOB_STATUS': {
+      const { applicationId, status } = payload as { applicationId: string; status: ApplicationStatus };
+      return updateJob(applicationId, { status });
+    }
+    case 'SET_REMINDER': {
+      const { applicationId, ...updates } = payload as { applicationId: string; followUpDate?: string; reminderEnabled?: boolean };
+      return remindersApi.updateReminder(applicationId, updates);
+    }
+    case 'SNOOZE_REMINDER': {
+      const { applicationId, days } = payload as { applicationId: string; days: number };
+      return remindersApi.snooze(applicationId, days);
+    }
+  }
+}
 
-// Check reminders on startup (after a short delay to let things initialize)
-setTimeout(() => {
-  checkPendingReminders();
-}, 5000);
+chrome.runtime.onMessage.addListener((message: Message, sender, respond) => {
+  handleMessage(message, sender).then(
+    data => respond({ success: true, data }),
+    error => respond({ success: false, error: error instanceof Error ? error.message : 'JobJourney unavailable.' })
+  );
+  return true;
+});

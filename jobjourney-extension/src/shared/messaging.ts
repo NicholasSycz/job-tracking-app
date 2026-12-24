@@ -2,7 +2,7 @@ import type {
   Message,
   MessageResponse,
   MessageType,
-  AuthState,
+  ConnectedAccount,
   ExtensionSettings,
   JobApplication,
   CreateJobRequest,
@@ -18,7 +18,7 @@ function sendMessage<T>(type: MessageType, payload?: unknown): Promise<MessageRe
           error: chrome.runtime.lastError.message || 'Failed to send message',
         });
       } else {
-        resolve(response);
+        resolve(response ?? { success: false, error: 'Reopen JobJourney and try again.' });
       }
     });
   });
@@ -26,12 +26,8 @@ function sendMessage<T>(type: MessageType, payload?: unknown): Promise<MessageRe
 
 // Auth messaging
 export const authMessages = {
-  getState(): Promise<MessageResponse<AuthState>> {
-    return sendMessage('GET_AUTH_STATE');
-  },
-
-  login(email: string, password: string): Promise<MessageResponse<AuthState>> {
-    return sendMessage('LOGIN', { email, password });
+  connect(): Promise<MessageResponse<ConnectedAccount>> {
+    return sendMessage('CONNECT');
   },
 
   logout(): Promise<MessageResponse<void>> {
@@ -52,15 +48,8 @@ export const settingsMessages = {
 
 // Job messaging
 export const jobMessages = {
-  save(job: CreateJobRequest): Promise<MessageResponse<JobApplication>> {
+  save(job: CreateJobRequest): Promise<MessageResponse<{ duplicate: boolean }>> {
     return sendMessage('SAVE_JOB', job);
-  },
-
-  checkDuplicate(
-    externalJobId?: string,
-    link?: string
-  ): Promise<MessageResponse<{ isDuplicate: boolean; existingJob?: { id: string; company: string; role: string } }>> {
-    return sendMessage('CHECK_DUPLICATE', { externalJobId, link });
   },
 
   getRecent(limit?: number): Promise<MessageResponse<JobApplication[]>> {

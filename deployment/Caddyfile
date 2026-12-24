@@ -1,4 +1,5 @@
-https://pi-server.local {
+# Replace this example hostname with your dashboard hostname when deploying.
+https://jobjourney.local {
     tls internal
 
     @worker path /sw.js

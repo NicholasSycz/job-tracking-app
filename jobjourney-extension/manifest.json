@@ -1,60 +1,38 @@
 {
   "manifest_version": 3,
-  "name": "JobJourney - Job Application Tracker",
-  "version": "1.0.0",
-  "description": "Save job postings from LinkedIn, Indeed, and Glassdoor directly to your JobJourney dashboard with one click.",
-  "permissions": [
-    "storage",
-    "alarms",
-    "notifications",
-    "activeTab"
-  ],
-  "host_permissions": [
-    "https://www.linkedin.com/*",
-    "https://linkedin.com/*",
-    "https://www.indeed.com/*",
-    "https://indeed.com/*",
-    "https://www.glassdoor.com/*",
-    "https://glassdoor.com/*"
-  ],
-  "background": {
-    "service_worker": "src/background/index.js",
-    "type": "module"
-  },
+  "name": "JobJourney",
+  "version": "1.2.0",
+  "description": "Capture the current job posting and save it directly to your JobJourney workspace.",
+  "permissions": ["storage", "alarms", "notifications", "activeTab", "scripting"],
+  "background": { "service_worker": "background.js", "type": "module" },
   "action": {
+    "default_title": "Save a job to JobJourney",
     "default_popup": "popup.html",
-    "default_icon": {
-      "16": "icons/icon16.svg",
-      "32": "icons/icon32.svg",
-      "48": "icons/icon48.svg",
-      "128": "icons/icon128.svg"
-    }
+    "default_icon": "icons/jobjourney.png"
   },
-  "icons": {
-    "16": "icons/icon16.svg",
-    "32": "icons/icon32.svg",
-    "48": "icons/icon48.svg",
-    "128": "icons/icon128.svg"
-  },
+  "icons": { "128": "icons/jobjourney.png" },
   "content_scripts": [
     {
       "matches": [
-        "https://www.linkedin.com/jobs/view/*",
-        "https://www.linkedin.com/jobs/collections/*",
-        "https://www.indeed.com/viewjob*",
-        "https://www.indeed.com/jobs*",
-        "https://www.glassdoor.com/job-listing/*",
-        "https://www.glassdoor.com/Job/*"
+        "https://*.linkedin.com/jobs/*",
+        "https://*.indeed.com/*",
+        "https://*.indeed.co.jp/*",
+        "https://*.glassdoor.com/*",
+        "https://*.glassdoor.co.uk/*",
+        "https://job-boards.greenhouse.io/*",
+        "https://boards.greenhouse.io/*",
+        "https://jobs.lever.co/*",
+        "https://jobs.ashbyhq.com/*",
+        "https://weworkremotely.com/remote-jobs/*",
+        "https://*.ycombinator.com/companies/*/jobs/*",
+        "https://*.gittap.jp/jobs/*",
+        "https://jobs.gaijinpot.com/*",
+        "https://japan-dev.com/jobs/*",
+        "https://www.tokyodev.com/companies/*/jobs/*"
       ],
-      "js": ["src/content/index.js"],
-      "css": ["src/content/styles.css"],
+      "js": ["save-button.js"],
+      "css": ["save-button.css"],
       "run_at": "document_idle"
-    }
-  ],
-  "web_accessible_resources": [
-    {
-      "resources": ["icons/*"],
-      "matches": ["<all_urls>"]
     }
   ]
 }
