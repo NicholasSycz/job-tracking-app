@@ -1,14 +1,15 @@
 import { test, expect, Page } from '@playwright/test';
 
 // Layout and navigation checks use synthetic data and never touch a live deployment.
-async function openSession(page: Page) {
+async function openSession(page: Page, interviewDate?: string) {
   await page.addInitScript(() => {
     localStorage.setItem('auth_token', 'mobile-test');
     localStorage.setItem('tenant_id', 'mobile-workspace');
   });
   const applications = [{
     id: 'mobile-job', company: 'Example Company', role: 'Software Engineer', status: 'APPLIED',
-    dateApplied: new Date().toISOString().slice(0, 10), description: '', location: 'Remote', createdByUserId: 'mobile-user',
+    dateApplied: new Date().toLocaleDateString('sv-SE'), description: '', location: 'Remote', createdByUserId: 'mobile-user',
+    interviewDate,
   }];
   const handle = async (route: import('@playwright/test').Route) => {
     const path = new URL(route.request().url()).pathname;
@@ -38,6 +39,86 @@ async function openSession(page: Page) {
   await page.goto('/');
   await expect(page.getByText('1 / 25', { exact: true })).toBeVisible();
 }
+
+test('upcoming interview opens the correct month with a usable calendar and day details on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  const interview = new Date();
+  interview.setMonth(interview.getMonth() + 1, 15);
+  interview.setHours(13, 30);
+  await openSession(page, interview.toISOString());
+  await page.getByRole('button', { name: /Interview · Example Company/ }).click();
+  const details = page.getByRole('region', { name: 'Day details' });
+  await expect(details).toContainText('Example Company');
+  const day = page.getByRole('button', { pressed: true, name: /15,?.*1 events?/ });
+  await expect(day).toBeVisible();
+  expect((await day.boundingBox())!.width).toBeGreaterThanOrEqual(30);
+  expect((await details.boundingBox())!.y).toBeGreaterThan((await day.boundingBox())!.y);
+  await expectNoHorizontalOverflow(page);
+  await details.getByRole('button', { name: /Example Company/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Refine Application' })).toBeVisible();
+});
+
+test('dashboard links and keyboard search open the applications list', async ({ page }) => {
+  await openSession(page);
+  await page.getByRole('button', { name: 'View all', exact: true }).click();
+  await expect(page.getByRole('article', { name: /Example Company/ })).toBeVisible();
+  await page.getByRole('button', { name: 'JobJourney home' }).click();
+  await page.keyboard.press('Control+k');
+  const search = page.getByRole('textbox', { name: 'Search applications' });
+  await expect(search).toBeFocused();
+  await search.fill('missing job');
+  await expect(page.locator('header h1')).toHaveText('applications');
+  await expect(page.getByRole('article')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+  await expect(page.getByRole('article')).toHaveCount(1);
+  await search.fill('missing again');
+  await search.press('Escape');
+  await expect(page.getByRole('article')).toHaveCount(1);
+});
+
+test('dashboard shows the selected pace period and links to the date selected in the week', async ({ page }) => {
+  await openSession(page);
+  await page.getByLabel('Application pace period').selectOption('30');
+  await expect(page.getByRole('figure').getByRole('listitem')).toHaveCount(30);
+  await page.getByLabel('Application pace period').selectOption('7');
+  await expect(page.getByRole('figure').getByRole('listitem')).toHaveCount(7);
+  const week = page.getByRole('group', { name: 'Next seven days' });
+  const day = week.getByRole('button').last();
+  const date = await day.getAttribute('aria-label');
+  await day.click();
+  await expect(page.getByRole('button', { pressed: true, name: date!, exact: true })).toBeVisible();
+});
+
+test('settings navigation scrolls to a section and keeps the active link visible', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openSession(page);
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Settings' }).click();
+  const index = page.getByRole('navigation', { name: 'Settings sections' });
+  const preferences = index.getByRole('button', { name: 'Preferences' });
+  await preferences.click();
+  await expect(preferences).toHaveAttribute('aria-current', 'location');
+  await expect(preferences).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'Job Sources' })).toBeInViewport();
+  await index.getByRole('button', { name: 'Account' }).click();
+  await expect(page.getByRole('heading', { name: 'Profile', exact: true })).toBeInViewport();
+});
+
+test('desktop remembers the chosen application layout and keeps editing available', async ({ page }) => {
+  await openSession(page);
+  const applications = page.getByRole('button', { name: 'Applications', exact: true });
+  await applications.click();
+  await expect(page.getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Card view' }).click();
+  await page.reload();
+  await applications.click();
+  await expect(page.getByRole('button', { name: 'Card view' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'List view' }).click();
+  await page.getByRole('button', { name: 'Edit Software Engineer at Example Company' }).click();
+  await expect(page.getByRole('dialog', { name: 'Refine Application' })).toBeVisible();
+});
 
 async function expectNoHorizontalOverflow(page: Page) {
   const widths = await page.locator('main').evaluate(element => ({
@@ -104,7 +185,52 @@ test('More preserves appearance and sign-out actions and dismisses with Escape',
   await expect(more).not.toBeVisible();
   await expect(page.getByText("Are you sure you want to sign out? You'll need to log in again to access your applications.", { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Stay', exact: true }).click();
-  await expect(page.locator('header h1')).toHaveText('dashboard');
+  await expect(page.getByRole('region', { name: 'Application overview' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('button', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page');
+});
+
+test('mobile conversations keep drafts and delayed replies in their original thread', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await openSession(page);
+  await page.route('**/conversations', route => route.fulfill({ json: [{
+    id: 'thread', unreadCount: 1,
+    otherParticipants: [{ name: 'Team member', email: 'long-participant-name@example.test', avatarUrl: '/icons/icon.svg' }],
+  }, {
+    id: 'second', unreadCount: 0,
+    otherParticipants: [{ name: 'Another contact', email: 'contact@example.test', avatarUrl: '/icons/icon.svg' }],
+  }] }));
+  const reply = (body: string) => [{ id: 'reply', senderId: 'other', body, createdAt: new Date().toISOString() }];
+  let release!: () => void;
+  const delay = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/conversations/thread/messages', async route => {
+    await delay;
+    await route.fulfill({ json: reply('First conversation') });
+  });
+  await page.route('**/conversations/second/messages', route => route.fulfill({ json: reply('Second conversation') }));
+  await page.getByRole('button', { name: 'Messages', exact: true }).click();
+  const thread = page.getByRole('button', { name: /Team member/ });
+  await thread.click();
+  await expect(thread).not.toBeVisible();
+  const composer = page.getByPlaceholder('Write a message...');
+  await expect(composer).toBeInViewport();
+  await composer.fill('Draft for the first thread');
+  await expectNoHorizontalOverflow(page);
+  await page.getByRole('button', { name: 'Back to conversations' }).click();
+  await expect(thread).toBeVisible();
+  await page.getByRole('button', { name: /Another contact/ }).click();
+  await expect(composer).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  await expect(page.getByText('Second conversation')).toBeVisible();
+  const late = page.waitForResponse('**/conversations/thread/messages');
+  release();
+  await (await late).finished();
+  await composer.fill('A different draft');
+  await expect(page.getByText('Second conversation')).toBeVisible();
+  await expect(page.getByText('First conversation')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to conversations' }).click();
+  await thread.click();
+  await expect(composer).toHaveValue('Draft for the first thread');
+  await expect(page.getByText('First conversation')).toBeVisible();
 });
 
 test('application form fits a small phone and keeps inputs readable', async ({ page }) => {
@@ -155,7 +281,7 @@ test('calendar event form fits the phone width', async ({ page }) => {
   await expect(form).not.toBeVisible();
 });
 
-test('changing to desktop closes the mobile dialog and restores sidebar navigation', async ({ page }) => {
+test('changing to desktop closes the mobile dialog and restores desktop navigation', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openSession(page);
   await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('button', { name: 'More', exact: true }).click();

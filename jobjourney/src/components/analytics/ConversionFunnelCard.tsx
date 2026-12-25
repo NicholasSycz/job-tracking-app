@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { CheckCircle2, XCircle } from 'lucide-react';
 
 import { JobApplication, ApplicationStatus, InterviewOutcome } from '../../types';
-import { hasCodingChallenge, hasInterview, latestOutcome } from '../../utils/interview';
+import { hasCodingChallenge, hasInterview, hasReachedStatus, latestOutcome } from '../../utils/interview';
 import AnalyticsCard from './AnalyticsCard';
 
 const FunnelStep: React.FC<{
@@ -35,7 +35,7 @@ const ConversionFunnelCard: React.FC<{ applications: JobApplication[] }> = ({ ap
     const interviewsLanded = applications.filter(hasInterview).length;
     const interviewsPassed = applications.filter(a => latestOutcome(a) === InterviewOutcome.PASSED).length;
     const interviewsFailed = applications.filter(a => latestOutcome(a) === InterviewOutcome.FAILED).length;
-    const jobOffers = applications.filter(a => a.status === ApplicationStatus.OFFER).length;
+    const jobOffers = applications.filter(a => hasReachedStatus(a, ApplicationStatus.OFFER)).length;
     return { total, codingChallenges, interviewsLanded, interviewsPassed, interviewsFailed, jobOffers };
   }, [applications]);
 
@@ -43,24 +43,23 @@ const ConversionFunnelCard: React.FC<{ applications: JobApplication[] }> = ({ ap
 
   return (
     <AnalyticsCard>
-      <h3 className="text-lg font-bold text-slate-800 dark:text-white mb-8 text-center">Your Conversion Funnel</h3>
+      <h3 className="text-lg font-bold text-slate-800 dark:text-white mb-1 text-center">Your Conversion Funnel</h3>
+      <p className="text-center text-xs text-slate-500 dark:text-slate-400 mb-6">Each application counts once per stage reached, even after a status change.</p>
       <div className="max-w-xl mx-auto space-y-4">
         <FunnelStep
           label="Total Applications"
           count={funnelStats.total}
-          percentage={100}
+          percentage={funnelStats.total ? 100 : 0}
           bgColor="bg-emerald-50 dark:bg-emerald-900/10"
           barColor="bg-emerald-500"
         />
-        {funnelStats.codingChallenges > 0 && (
-          <FunnelStep
-            label="Coding Challenges"
-            count={funnelStats.codingChallenges}
-            percentage={percent(funnelStats.codingChallenges, funnelStats.total)}
-            bgColor="bg-amber-50 dark:bg-amber-900/10"
-            barColor="bg-amber-500"
-          />
-        )}
+        <FunnelStep
+          label="Applications with challenges"
+          count={funnelStats.codingChallenges}
+          percentage={percent(funnelStats.codingChallenges, funnelStats.total)}
+          bgColor="bg-amber-50 dark:bg-amber-900/10"
+          barColor="bg-amber-500"
+        />
         <FunnelStep
           label="Interviews Landed"
           count={funnelStats.interviewsLanded}

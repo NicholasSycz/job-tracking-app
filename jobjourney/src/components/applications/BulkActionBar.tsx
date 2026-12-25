@@ -6,6 +6,9 @@ import { statusLabel } from "../../utils/status";
 
 interface Props {
   selectedCount: number;
+  offscreenCount: number;
+  total: number;
+  onSelectAll?: () => void;
   isBulkOperating: boolean;
   /** Set when the selection contains applications the user may not modify. */
   blockedReason?: string;
@@ -16,6 +19,9 @@ interface Props {
 
 const BulkActionBar: React.FC<Props> = ({
   selectedCount,
+  offscreenCount,
+  total,
+  onSelectAll,
   isBulkOperating,
   blockedReason,
   onClear,
@@ -43,9 +49,15 @@ const BulkActionBar: React.FC<Props> = ({
         >
           <X size={18} className="text-emerald-600 dark:text-emerald-400" />
         </button>
-        <span className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
-          {selectedCount} application{selectedCount !== 1 ? "s" : ""} selected
-        </span>
+        <div className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
+          <span>{selectedCount} application{selectedCount !== 1 ? "s" : ""} selected</span>
+          {offscreenCount > 0 && <span> ({offscreenCount} outside this view)</span>}
+          {onSelectAll && (
+            <button className="block underline underline-offset-2 min-h-11 md:min-h-6" onClick={onSelectAll}>
+              Select all {total} results
+            </button>
+          )}
+        </div>
       </div>
       <div className="flex items-center gap-2">
         <div className="relative">

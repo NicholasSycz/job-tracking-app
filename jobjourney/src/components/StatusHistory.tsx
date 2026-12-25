@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ChevronDown, Clock, Loader2 } from 'lucide-react';
 import { ApplicationStatus } from '../types';
-import { StatusBadge } from './DashboardView';
+import { StatusBadge } from './applications/JobIdentity';
 import { API_BASE_URL } from '../config';
 
 interface HistoryEntry {

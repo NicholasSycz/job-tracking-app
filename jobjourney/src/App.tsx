@@ -4,7 +4,6 @@ import { Loader2 } from "lucide-react";
 import { JobApplication, JobApplicationCreateInput, ViewType } from "./types";
 import DashboardView from "./components/DashboardView";
 import ApplicationsView from "./components/ApplicationsView";
-import AnalyticsView from "./components/AnalyticsView";
 import MessagesView from "./components/MessagesView";
 import CalendarView from "./components/CalendarView";
 import SettingsView from "./components/SettingsView";
@@ -12,7 +11,7 @@ import LoginView from "./components/LoginView";
 import JobModal from "./components/JobModal";
 import ConfirmModal from "./components/ConfirmModal";
 import BulkImportModal from "./components/BulkImportModal";
-import Sidebar from "./components/layout/Sidebar";
+import DesktopNav from "./components/layout/DesktopNav";
 import Header from "./components/layout/Header";
 import MobileBottomNav from "./components/layout/MobileBottomNav";
 import { ToastProvider, useToast } from "./contexts/ToastContext";
@@ -23,6 +22,8 @@ import { useGoals } from "./hooks/useGoals";
 import { useSettings } from "./hooks/useSettings";
 import { useCalendarEvents } from "./hooks/useCalendarEvents";
 import { useUnreadCount } from "./hooks/useUnreadCount";
+
+const AnalyticsView = React.lazy(() => import("./components/AnalyticsView"));
 
 const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) => {
   const { showError } = useToast();
@@ -78,6 +79,22 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
   const [searchQuery, setSearchQuery] = useState("");
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [calendarDay, setCalendarDay] = useState<Date>();
+  const main = useRef<HTMLElement>(null);
+
+  const navigate = useCallback((view: ViewType) => {
+    setCalendarDay(undefined);
+    setSearchQuery("");
+    setCurrentView(view);
+    main.current?.scrollTo({ top: 0, behavior: "instant" });
+  }, []);
+
+  const search = (value: string) => {
+    if (value && currentView !== "analytics" && currentView !== "applications") {
+      navigate("applications");
+    }
+    setSearchQuery(value);
+  };
 
   useEffect(() => {
     active.current = true;
@@ -186,33 +203,32 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
   }
 
   return (
-    <div className="app-shell flex overflow-hidden transition-colors duration-300 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100">
-      <Sidebar
+    <div className="app-shell flex flex-col overflow-hidden transition-colors duration-300 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100">
+      <DesktopNav
         user={user}
         currentView={currentView}
         unreadCount={unreadCount}
         darkMode={darkMode}
-        onNavigate={setCurrentView}
+        onNavigate={navigate}
         onToggleTheme={toggleTheme}
-        onAddApplication={openAddModal}
         onSignOut={() => setShowLogoutConfirm(true)}
       />
 
-      <main className="app-main min-w-0 min-h-0 flex-1 overflow-y-auto scroll-smooth dark:bg-slate-950">
+      <main ref={main} className="app-main min-w-0 min-h-0 flex-1 overflow-y-auto scroll-smooth">
         <Header
+          name={user.name}
           currentView={currentView}
           searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
+          onSearchChange={search}
           onAddApplication={openAddModal}
-          onOpenSettings={() => setCurrentView("settings")}
         />
 
-        <div className="app-content p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
+        <div className="app-content mx-auto">
           {isLoading ? (
             <div className="flex flex-col items-center justify-center h-[60vh] text-slate-400">
               <Loader2 size={40} className="animate-spin mb-4 text-emerald-500" />
               <p className="font-bold uppercase tracking-widest text-[10px] animate-pulse">
-                Syncing with Node.js...
+                Loading your workspace…
               </p>
             </div>
           ) : (
@@ -220,6 +236,11 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
               {currentView === "dashboard" && (
                 <DashboardView
                   applications={applications}
+                  user={user}
+                  events={calendarEvents}
+                  onCalendar={day => { navigate("calendar"); setCalendarDay(day); }}
+                  onNavigate={navigate}
+                  onAdd={openAddModal}
                   onEdit={openEditModal}
                   currentGoal={currentGoal}
                 />
@@ -227,6 +248,7 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
               {currentView === "applications" && (
                 <ApplicationsView
                   applications={filteredApplications}
+                  searchQuery={searchQuery}
                   currentUser={user}
                   onEdit={openEditModal}
                   onDelete={removeApplication}
@@ -237,10 +259,13 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
                 />
               )}
               {currentView === "analytics" && (
-                <AnalyticsView applications={filteredApplications} />
+                <React.Suspense fallback={<p role="status" className="p-8 text-center">Loading analytics…</p>}>
+                  <AnalyticsView applications={filteredApplications} user={user} onEdit={openEditModal} />
+                </React.Suspense>
               )}
               {currentView === "calendar" && (
                 <CalendarView
+                  initialDay={calendarDay}
                   applications={applications}
                   calendarEvents={calendarEvents}
                   onEditJob={openEditModal}
@@ -304,7 +329,7 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
       <MobileBottomNav
         currentView={currentView}
         unreadCount={unreadCount}
-        onNavigate={setCurrentView}
+        onNavigate={navigate}
         darkMode={darkMode}
         onToggleTheme={toggleTheme}
         onSignOut={() => setShowLogoutConfirm(true)}

@@ -7,6 +7,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import EventModal from './EventModal';
 
 interface Props {
+  initialDay?: Date;
   applications: JobApplication[];
   calendarEvents: CalendarEvent[];
   onEditJob: (job: JobApplication) => void;
@@ -28,7 +29,7 @@ interface DayEvent {
 }
 
 const EVENT_COLORS: Record<string, { color: string; bgColor: string }> = {
-  interview:     { color: 'text-blue-700 dark:text-blue-300',   bgColor: 'bg-blue-100 dark:bg-blue-900/40' },
+  interview:     { color: 'text-violet-700 dark:text-violet-300',   bgColor: 'bg-violet-100 dark:bg-violet-900/40' },
   followup:      { color: 'text-amber-700 dark:text-amber-300', bgColor: 'bg-amber-100 dark:bg-amber-900/40' },
   [EventType.INTERVIEW]:      { color: 'text-blue-700 dark:text-blue-300',   bgColor: 'bg-blue-100 dark:bg-blue-900/40' },
   [EventType.RECRUITER_CALL]: { color: 'text-violet-700 dark:text-violet-300', bgColor: 'bg-violet-100 dark:bg-violet-900/40' },
@@ -55,28 +56,36 @@ function isSameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
-const CalendarView: React.FC<Props> = ({ applications, calendarEvents, onEditJob, onCreateEvent, onUpdateEvent, onDeleteEvent }) => {
+const CalendarView: React.FC<Props> = ({ initialDay, applications, calendarEvents, onEditJob, onCreateEvent, onUpdateEvent, onDeleteEvent }) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
   const today = new Date();
-  const [viewYear, setViewYear] = useState(today.getFullYear());
-  const [viewMonth, setViewMonth] = useState(today.getMonth()); // 0-indexed
-  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
+  const [viewYear, setViewYear] = useState((initialDay ?? today).getFullYear());
+  const [viewMonth, setViewMonth] = useState((initialDay ?? today).getMonth());
+  const [selectedDate, setSelectedDate] = useState<Date | null>(initialDay ?? null);
+  const details = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (selectedDate && window.matchMedia('(max-width: 767px)').matches) {
+      details.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [selectedDate]);
   const [isEventModalOpen, setIsEventModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | undefined>();
   const [defaultEventDate, setDefaultEventDate] = useState<string | undefined>();
   const [isSaving, setIsSaving] = useState(false);
 
   const prevMonth = () => {
+    setSelectedDate(null);
     if (viewMonth === 0) { setViewMonth(11); setViewYear(y => y - 1); }
     else setViewMonth(m => m - 1);
   };
   const nextMonth = () => {
+    setSelectedDate(null);
     if (viewMonth === 11) { setViewMonth(0); setViewYear(y => y + 1); }
     else setViewMonth(m => m + 1);
   };
-  const goToday = () => { setViewYear(today.getFullYear()); setViewMonth(today.getMonth()); };
+  const goToday = () => { setViewYear(today.getFullYear()); setViewMonth(today.getMonth()); setSelectedDate(null); };
 
   // Build the grid of days
   const gridDays = useMemo(() => {
@@ -203,13 +212,13 @@ const CalendarView: React.FC<Props> = ({ applications, calendarEvents, onEditJob
   const cellBase = `min-h-[100px] p-1.5 border-b border-r border-slate-100 dark:border-slate-800 relative group cursor-pointer transition-colors`;
 
   return (
-    <div className="flex gap-6 h-full animate-in fade-in duration-500">
+    <div className="work-calendar flex flex-col md:flex-row gap-4 xl:gap-6 animate-in fade-in duration-500">
       {/* Main Calendar */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="calendar-month flex-1 flex flex-col min-w-0">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4 sm:mb-6">
+        <div className="calendar-tools flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <h2 className="text-xl sm:text-2xl font-bold text-slate-800 dark:text-white">
+            <h2 className="text-lg sm:text-xl font-extrabold text-slate-800 dark:text-white">
               {MONTHS[viewMonth]} {viewYear}
             </h2>
             <button onClick={goToday} className="px-3 py-1 text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-400 rounded-lg transition-colors">
@@ -233,18 +242,18 @@ const CalendarView: React.FC<Props> = ({ applications, calendarEvents, onEditJob
         </div>
 
         {/* Grid */}
-        <div className="flex-1 bg-white dark:bg-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
+        <div className="flex-1 border-t border-slate-200 dark:border-slate-800">
           {/* Day headers */}
-          <div className="grid grid-cols-7 border-b border-slate-100 dark:border-slate-800">
+          <div className="grid grid-cols-7 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800">
             {DAYS.map(d => (
-              <div key={d} className="py-3 text-center text-[11px] font-bold text-slate-400 dark:text-slate-600 uppercase tracking-wider">
+              <div key={d} className="py-3 text-center text-xs font-semibold text-slate-500 dark:text-slate-300">
                 {d}
               </div>
             ))}
           </div>
 
           {/* Cells */}
-          <div className="grid grid-cols-7">
+          <div className="calendar-days grid grid-cols-7">
             {gridDays.map((date, i) => {
               if (!date) return (
                 <div key={`empty-${i}`} className="min-h-[100px] border-b border-r border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/20" />
@@ -263,27 +272,34 @@ const CalendarView: React.FC<Props> = ({ applications, calendarEvents, onEditJob
                 >
                   {/* Day number */}
                   <div className="flex items-start justify-between mb-1">
-                    <span className={`text-sm font-bold w-7 h-7 flex items-center justify-center rounded-full transition-colors ${
+                    <button type="button" aria-pressed={!!isSelected}
+                      aria-label={date.toLocaleDateString(undefined, { dateStyle: 'full' }) + ', ' + events.length + (events.length === 1 ? ' event' : ' events')}
+                      onClick={e => { e.stopPropagation(); setSelectedDate(isSelected ? null : date); }}
+                      className={`text-sm font-bold w-7 h-7 flex items-center justify-center rounded-full transition-colors ${
                       isToday ? 'bg-emerald-600 text-white' : 'text-slate-700 dark:text-slate-300'
                     }`}>
                       {date.getDate()}
-                    </span>
+                    </button>
                     {/* Quick add button */}
                     <button
+                      aria-label={'Add an event on ' + date.toLocaleDateString()}
                       onClick={e => { e.stopPropagation(); openNewEvent(date); }}
-                      className="opacity-0 group-hover:opacity-100 p-0.5 hover:bg-slate-200 dark:hover:bg-slate-700 rounded transition-all"
+                      className="hidden md:block opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-0.5 hover:bg-slate-200 dark:hover:bg-slate-700 rounded transition-all"
                     >
                       <Plus size={12} className="text-slate-400" />
                     </button>
                   </div>
 
                   {/* Event chips */}
-                  <div className="space-y-0.5">
+                  <div aria-hidden="true" className="flex gap-0.5 justify-center md:hidden">
+                    {events.slice(0, MAX_CHIPS).map(evt => <span key={evt.id} className={'w-1.5 h-1.5 rounded-full bg-current ' + evt.color} />)}
+                  </div>
+                  <div className="hidden md:block space-y-0.5">
                     {events.slice(0, MAX_CHIPS).map(evt => (
                       <button
                         key={evt.id}
                         onClick={e => { e.stopPropagation(); handleEventClick(evt); }}
-                        className={`w-full text-left px-1.5 py-0.5 rounded text-[10px] font-semibold truncate ${evt.bgColor} ${evt.color} hover:opacity-80 transition-opacity`}
+                        className={`w-full text-left px-1.5 py-1 rounded-md text-[11px] xl:text-xs font-medium truncate ${evt.bgColor} ${evt.color} hover:opacity-80 transition-opacity`}
                       >
                         {evt.time && <span className="opacity-70 mr-1">{evt.time}</span>}
                         {evt.label}
@@ -304,7 +320,7 @@ const CalendarView: React.FC<Props> = ({ applications, calendarEvents, onEditJob
 
       {/* Day Detail Panel */}
       {selectedDate && (
-        <div className="w-72 shrink-0 bg-white dark:bg-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-5 flex flex-col gap-4 h-fit sticky top-0 animate-in slide-in-from-right duration-300">
+        <div ref={details} role="region" aria-label="Day details" className="calendar-details md:w-60 xl:w-72 shrink-0 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-5 flex flex-col gap-4 h-fit md:sticky md:top-28">
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
@@ -324,7 +340,7 @@ const CalendarView: React.FC<Props> = ({ applications, calendarEvents, onEditJob
               >
                 <Plus size={12} /> Add
               </button>
-              <button onClick={() => setSelectedDate(null)} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors">
+              <button aria-label="Close day details" onClick={() => setSelectedDate(null)} className="p-2 text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-colors">
                 <X size={14} />
               </button>
             </div>

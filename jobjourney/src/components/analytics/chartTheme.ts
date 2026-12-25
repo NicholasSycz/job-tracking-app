@@ -1,7 +1,7 @@
 import { useTheme } from "../../contexts/ThemeContext";
 
-const LIGHT_COLORS = ['#64748b', '#3b82f6', '#f59e0b', '#10b981', '#14b8a6', '#f43f5e', '#94a3b8'];
-const DARK_COLORS = ['#475569', '#2563eb', '#d97706', '#059669', '#0d9488', '#e11d48', '#334155'];
+const LIGHT_COLORS = ['#9ba4bd', '#5265f6', '#f4ac49', '#9463e6', '#12ad95', '#ef6b7d', '#c8cee2'];
+const DARK_COLORS = ['#a6b4ce', '#7f90ff', '#ffc16c', '#b48df9', '#47d9be', '#ff8594', '#697897'];
 
 /** Recharts styling derived from the active theme, shared by every analytics card. */
 export function useChartTheme() {
@@ -11,8 +11,8 @@ export function useChartTheme() {
   return {
     isDarkMode,
     colors: isDarkMode ? DARK_COLORS : LIGHT_COLORS,
-    axisStyle: { fill: isDarkMode ? '#64748b' : '#94a3b8' },
-    gridColor: isDarkMode ? '#1e293b' : '#f1f5f9',
+    axisStyle: { fill: isDarkMode ? '#a3aec7' : '#606b81' },
+    gridColor: isDarkMode ? '#2b344d' : '#edf0f7',
     tooltipStyle: {
       borderRadius: '12px',
       border: 'none',

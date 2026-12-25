@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 
 import { JobApplication } from "../../types";
-import { StatusBadge } from "../DashboardView";
+import { CompanyMark, StatusBadge } from "./JobIdentity";
 import { formatSalary } from "../../utils/salary";
 
 interface Props {
@@ -60,7 +60,8 @@ const ApplicationCard: React.FC<Props> = ({
       aria-busy={isDeleting}
       className={`application-card min-w-0 bg-white dark:bg-slate-950 border rounded-2xl p-4 md:p-6 shadow-sm hover:shadow-md transition-colors group flex flex-col relative ${isDeleting ? "opacity-50 pointer-events-none" : ""} ${isSelected ? "border-emerald-400 dark:border-emerald-600 ring-2 ring-emerald-100 dark:ring-emerald-900/30" : "border-slate-200 dark:border-slate-800"}`}
     >
-      <div className="flex items-start gap-2">
+      <div className="job-heading flex items-start gap-2">
+        <div className="job-mark mr-1"><CompanyMark company={job.company} /></div>
         <button
           onClick={() => selectionMode ? onToggleSelect(job.id) : onEdit(job)}
           disabled={isDeleting || (!mutable && !selectionMode)}
@@ -73,7 +74,7 @@ const ApplicationCard: React.FC<Props> = ({
           </h3>
           <p className="mt-1 break-words text-sm font-medium text-slate-500 dark:text-slate-400">{job.company}</p>
         </button>
-        <div className="relative -mr-2 -mt-2 flex shrink-0 items-center" onKeyDown={event => { if (event.key === "Escape") setShowActions(false); }}>
+        <div className="job-actions relative -mr-2 -mt-2 flex shrink-0 items-center" onKeyDown={event => { if (event.key === "Escape") setShowActions(false); }}>
           <button
             onClick={(e) => {
               e.stopPropagation();
@@ -136,7 +137,7 @@ const ApplicationCard: React.FC<Props> = ({
         </div>
       </div>
 
-      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+      <div className="job-status mt-2.5 flex flex-wrap items-center gap-2">
         <StatusBadge status={job.status} />
         {!mutable && <span className="text-xs text-slate-500 dark:text-slate-400">Shared by a teammate</span>}
         {job.reminderEnabled && job.followUpDate && (
@@ -147,29 +148,26 @@ const ApplicationCard: React.FC<Props> = ({
         )}
       </div>
 
-        <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 md:mb-4 text-xs md:text-sm text-slate-500 dark:text-slate-400">
-          {job.location && <div className="flex min-w-0 items-center gap-1.5">
+        <div className="job-info mt-3 flex flex-wrap gap-x-3 gap-y-1.5 md:mb-4 text-xs md:text-sm text-slate-500 dark:text-slate-400">
+          {job.location ? <div className="job-location flex min-w-0 items-center gap-1.5">
             <MapPin size={14} className="shrink-0 text-slate-400" />
             <span className="break-words [overflow-wrap:anywhere]">{job.location}</span>
-          </div>}
-          {(salaryLabel || job.salary) && (
-            <div className="flex min-w-0 items-center gap-1.5">
+          </div> : <span className="job-location hidden">—</span>}
+          {(salaryLabel || job.salary) ? (
+            <div className="job-pay flex min-w-0 items-center gap-1.5">
               <DollarSign size={14} className="shrink-0 text-slate-400" />
               <span className="break-words [overflow-wrap:anywhere]" title={job.salary}>{salaryLabel ?? job.salary}</span>
             </div>
-          )}
-          <div className="flex items-center gap-1.5">
+          ) : <span className="job-pay hidden">—</span>}
+          <div className="job-date flex items-center gap-1.5">
             <Calendar size={14} className="shrink-0 text-slate-400" />
-            <span>Applied <time dateTime={job.dateApplied}>{appliedDate.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</time></span>
+            <span><span>Applied </span><time dateTime={job.dateApplied}>{appliedDate.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</time></span>
           </div>
         </div>
 
-        <div className="hidden md:block mt-auto h-20 overflow-hidden relative">
-          <p className="text-xs text-slate-400 dark:text-slate-500 line-clamp-3 leading-relaxed">
-            {job.description || "No description provided."}
-          </p>
-          <div className="absolute bottom-0 left-0 right-0 h-6 bg-gradient-to-t from-white dark:from-slate-950 to-transparent"></div>
-        </div>
+        {job.description && <p className="job-description hidden md:line-clamp-2 mt-auto text-[13px] leading-relaxed text-slate-500 dark:text-slate-400 break-words">
+          {job.description}
+        </p>}
     </article>
   );
 };

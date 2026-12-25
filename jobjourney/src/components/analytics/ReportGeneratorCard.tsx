@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { FileText, Calendar, TrendingUp, Target, Percent, Ghost, CheckCircle2, XCircle, Code2 } from 'lucide-react';
 
 import { JobApplication, ApplicationStatus, InterviewOutcome } from '../../types';
-import { hasCodingChallenge, hasInterview, hasReachedStatus, earliestInterviewDate, latestOutcome } from '../../utils/interview';
+import { challengeSummary, hasCodingChallenge, hasInterview, hasReachedStatus, earliestInterviewDate, latestOutcome } from '../../utils/interview';
 import { statusLabel } from '../../utils/status';
 import AnalyticsCard from './AnalyticsCard';
 
@@ -12,15 +12,19 @@ const ReportMetric: React.FC<{
   value: string;
   subtitle?: string;
 }> = ({ icon, label, value, subtitle }) => (
-  <div className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl border border-slate-100 dark:border-slate-800 transition-colors">
-    <div className="flex items-center gap-1.5 mb-1 text-slate-400 dark:text-slate-500">
-      {icon}
-      <span className="text-[10px] font-bold uppercase tracking-wider">{label}</span>
+  <div className="bg-slate-50 dark:bg-slate-950/40 p-3 sm:p-4 rounded-xl border border-slate-100 dark:border-slate-800 transition-colors">
+    <div className="flex items-center gap-1.5 mb-1 text-slate-600 dark:text-slate-300">
+      <span className="hidden sm:block">{icon}</span>
+      <span className="text-xs font-semibold">{label}</span>
     </div>
     <p className="text-xl font-bold text-slate-800 dark:text-white">{value}</p>
-    {subtitle && <p className="text-[10px] text-slate-400 dark:text-slate-600 mt-0.5">{subtitle}</p>}
+    {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{subtitle}</p>}
   </div>
 );
+
+function localDay(date: Date) {
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+}
 
 const ReportGeneratorCard: React.FC<{ applications: JobApplication[] }> = ({ applications }) => {
   const [startDate, setStartDate] = useState('');
@@ -34,9 +38,9 @@ const ReportGeneratorCard: React.FC<{ applications: JobApplication[] }> = ({ app
     } else {
       const end = new Date();
       const start = new Date();
-      start.setDate(start.getDate() - days);
-      setStartDate(start.toISOString().split('T')[0]);
-      setEndDate(end.toISOString().split('T')[0]);
+      start.setDate(start.getDate() - days + 1);
+      setStartDate(localDay(start));
+      setEndDate(localDay(end));
     }
     setGenerated(true);
   };
@@ -46,8 +50,8 @@ const ReportGeneratorCard: React.FC<{ applications: JobApplication[] }> = ({ app
     const quarter = Math.floor(now.getMonth() / 3);
     const start = new Date(now.getFullYear(), quarter * 3, 1);
     const end = new Date(now.getFullYear(), quarter * 3 + 3, 0);
-    setStartDate(start.toISOString().split('T')[0]);
-    setEndDate(end.toISOString().split('T')[0]);
+    setStartDate(localDay(start));
+    setEndDate(localDay(end));
     setGenerated(true);
   };
 
@@ -60,19 +64,13 @@ const ReportGeneratorCard: React.FC<{ applications: JobApplication[] }> = ({ app
   const reportData = useMemo(() => {
     if (!generated) return null;
 
-    const start = startDate ? new Date(startDate) : null;
-    const end = endDate ? new Date(endDate) : null;
-    if (end) end.setHours(23, 59, 59, 999);
-
     const filtered = applications.filter(app => {
-      const d = new Date(app.dateApplied);
-      if (start && d < start) return false;
-      if (end && d > end) return false;
-      return true;
+      const day = app.dateApplied.slice(0, 10);
+      return (!startDate || day >= startDate) && (!endDate || day <= endDate);
     });
 
     const total = filtered.length;
-    if (total === 0) return { total: 0, filtered, statusBreakdown: [], responseRate: 0, codingChallengeRate: 0, interviewRate: 0, offerRate: 0, ghostedRate: 0, avgDaysToInterview: null, topRecruitingServices: [], interviewPassRate: null, interviewFailRate: null, interviewsWithOutcome: 0 };
+    if (total === 0) return null;
 
     const statusBreakdown = Object.values(ApplicationStatus).map(status => ({
       status,
@@ -81,31 +79,31 @@ const ReportGeneratorCard: React.FC<{ applications: JobApplication[] }> = ({ app
 
     // The company replied at some point (coding challenge, interview, offer or rejection),
     // even if the application has since gone quiet.
-    const replyStatuses = [ApplicationStatus.CODING_CHALLENGE, ApplicationStatus.OFFER, ApplicationStatus.REJECTED];
-    const hasReply = (a: JobApplication) => hasInterview(a) || replyStatuses.some(s => hasReachedStatus(a, s));
+    const replyStatuses = [ApplicationStatus.OFFER, ApplicationStatus.REJECTED];
+    const hasReply = (a: JobApplication) => hasCodingChallenge(a) || hasInterview(a) || replyStatuses.some(s => hasReachedStatus(a, s));
     const responded = filtered.filter(hasReply);
     const unanswered = filtered.filter(a => a.status === ApplicationStatus.GHOSTED && !hasReply(a));
-    const codingChallenges = filtered.filter(hasCodingChallenge);
+    const challenges = challengeSummary(filtered);
     const interviews = filtered.filter(hasInterview);
-    const offers = filtered.filter(a => a.status === ApplicationStatus.OFFER);
+    const offers = filtered.filter(a => hasReachedStatus(a, ApplicationStatus.OFFER));
     const ghosted = filtered.filter(a => a.status === ApplicationStatus.GHOSTED);
 
     const replyBase = responded.length + unanswered.length;
     const responseRate = replyBase > 0 ? (responded.length / replyBase) * 100 : 0;
-    const codingChallengeRate = (codingChallenges.length / total) * 100;
+    const codingChallengeRate = (challenges.entries.length / total) * 100;
     const interviewRate = (interviews.length / total) * 100;
     const offerRate = (offers.length / total) * 100;
     const ghostedRate = (ghosted.length / total) * 100;
 
-    // Days to the first interview round
+    // Compare calendar days so interview time and timezone offsets do not add an extra day.
     const withInterview = filtered
       .map(a => ({ applied: a.dateApplied, interview: earliestInterviewDate(a) }))
       .filter((x): x is { applied: string; interview: string } => x.interview !== null);
     let avgDaysToInterview: number | null = null;
     if (withInterview.length > 0) {
       const totalDays = withInterview.reduce((sum, x) => {
-        const applied = new Date(x.applied).getTime();
-        const interview = new Date(x.interview).getTime();
+        const applied = Date.parse(x.applied.slice(0, 10));
+        const interview = Date.parse(localDay(new Date(x.interview)));
         return sum + Math.max(0, (interview - applied) / (1000 * 60 * 60 * 24));
       }, 0);
       avgDaysToInterview = Math.round(totalDays / withInterview.length);
@@ -126,14 +124,14 @@ const ReportGeneratorCard: React.FC<{ applications: JobApplication[] }> = ({ app
       if (!svcMap[svc]) svcMap[svc] = { apps: 0, interviews: 0, offers: 0 };
       svcMap[svc].apps++;
       if (hasInterview(a)) svcMap[svc].interviews++;
-      if (a.status === ApplicationStatus.OFFER) svcMap[svc].offers++;
+      if (hasReachedStatus(a, ApplicationStatus.OFFER)) svcMap[svc].offers++;
     });
     const topRecruitingServices = Object.entries(svcMap)
       .sort((a, b) => b[1].apps - a[1].apps)
       .slice(0, 5)
       .map(([name, v]) => ({ name, ...v, interviewRate: v.apps > 0 ? (v.interviews / v.apps) * 100 : 0 }));
 
-    return { total, filtered, statusBreakdown, responseRate, codingChallengeRate, interviewRate, offerRate, ghostedRate, avgDaysToInterview, topRecruitingServices, interviewPassRate, interviewFailRate, interviewsWithOutcome: withOutcome.length };
+    return { total, challenges, statusBreakdown, responseRate, codingChallengeRate, interviewRate, offerRate, ghostedRate, avgDaysToInterview, topRecruitingServices, interviewPassRate, interviewFailRate, interviewsWithOutcome: withOutcome.length };
   }, [generated, startDate, endDate, applications]);
 
   const presets = [
@@ -194,17 +192,20 @@ const ReportGeneratorCard: React.FC<{ applications: JobApplication[] }> = ({ app
         )}
       </div>
 
-      <p className="text-xs text-slate-400 dark:text-slate-500 mb-6">Leave dates empty to report on all applications.</p>
+      <p className="text-xs text-slate-400 dark:text-slate-500 mb-6">Dates filter by application date. Challenge and interview rates count each application once.</p>
 
-      {generated && reportData && (
-        reportData.total === 0 ? (
+      {generated && (
+        !reportData ? (
           <div className="text-center py-8 text-slate-400 dark:text-slate-600 italic">No applications found in the selected date range.</div>
         ) : (
           <div className="space-y-6 animate-in fade-in duration-300">
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-4">
               <ReportMetric icon={<Target size={16} />} label="Total" value={reportData.total.toString()} />
               <ReportMetric icon={<Percent size={16} />} label="Response Rate" value={`${reportData.responseRate.toFixed(0)}%`} />
-              <ReportMetric icon={<Code2 size={16} />} label="Coding Challenge Rate" value={`${reportData.codingChallengeRate.toFixed(0)}%`} />
+              <ReportMetric icon={<Code2 size={16} />} label="Coding Challenge Rate" value={`${reportData.codingChallengeRate.toFixed(0)}%`}
+                subtitle={`${reportData.challenges.entries.length} of ${reportData.total} applications`} />
+              <ReportMetric icon={<Code2 size={16} />} label="Challenge count" value={String(reportData.challenges.total)}
+                subtitle={`${reportData.challenges.passed} passed · ${reportData.challenges.failed} failed · ${reportData.challenges.pending} pending · ${reportData.challenges.declined} declined · ${reportData.challenges.stageOnly} status only`} />
               <ReportMetric icon={<TrendingUp size={16} />} label="Interview Rate" value={`${reportData.interviewRate.toFixed(0)}%`} />
               <ReportMetric icon={<TrendingUp size={16} />} label="Offer Rate" value={`${reportData.offerRate.toFixed(0)}%`} />
               <ReportMetric icon={<Ghost size={16} />} label="Ghosted Rate" value={`${reportData.ghostedRate.toFixed(0)}%`} />
@@ -224,7 +225,7 @@ const ReportGeneratorCard: React.FC<{ applications: JobApplication[] }> = ({ app
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>
-                <h4 className="text-sm font-bold text-slate-700 dark:text-slate-300 mb-3">Status Breakdown</h4>
+                <h4 className="text-sm font-bold text-slate-700 dark:text-slate-300 mb-3">Current Status Breakdown</h4>
                 <div className="space-y-2">
                   {reportData.statusBreakdown.map(({ status, count }) => (
                     <div key={status} className="flex items-center justify-between">

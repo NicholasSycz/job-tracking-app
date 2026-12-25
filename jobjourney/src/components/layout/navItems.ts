@@ -13,7 +13,7 @@ import { ViewType } from "../../types";
 export interface NavItem {
   view: ViewType;
   icon: LucideIcon;
-  /** Label shown in the sidebar. */
+  /** Label shown in the desktop navigation. */
   label: string;
   /** Shorter label for the mobile bottom bar. */
   shortLabel: string;
@@ -28,7 +28,7 @@ const CALENDAR: NavItem = { view: "calendar", icon: CalendarDays, label: "Calend
 const MESSAGES: NavItem = { view: "messages", icon: MessageSquare, label: "Messages", shortLabel: "Messages", showsUnreadBadge: true };
 const SETTINGS: NavItem = { view: "settings", icon: Settings, label: "Settings", shortLabel: "Settings" };
 
-export const SIDEBAR_NAV: NavItem[] = [
+export const DESKTOP_NAV: NavItem[] = [
   DASHBOARD,
   APPLICATIONS,
   ANALYTICS,
