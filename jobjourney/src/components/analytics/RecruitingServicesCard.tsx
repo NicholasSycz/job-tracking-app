@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { Layers } from 'lucide-react';
 
 import { JobApplication, ApplicationStatus } from '../../types';
-import { hasInterview } from '../../utils/interview';
+import { hasInterview, hasReachedStatus } from '../../utils/interview';
 import AnalyticsCard from './AnalyticsCard';
 
 const RecruitingServicesCard: React.FC<{ applications: JobApplication[] }> = ({ applications }) => {
@@ -15,7 +15,7 @@ const RecruitingServicesCard: React.FC<{ applications: JobApplication[] }> = ({ 
       if (!services[svc]) services[svc] = { apps: 0, interviews: 0, offers: 0 };
       services[svc].apps++;
       if (hasInterview(app)) services[svc].interviews++;
-      if (app.status === ApplicationStatus.OFFER) services[svc].offers++;
+      if (hasReachedStatus(app, ApplicationStatus.OFFER)) services[svc].offers++;
     });
     return Object.entries(services)
       .map(([name, v]) => ({ name, ...v }))

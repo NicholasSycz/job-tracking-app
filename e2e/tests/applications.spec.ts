@@ -31,16 +31,15 @@ test.describe('Applications', () => {
       await page.getByRole('button', { name: 'Applications' }).click();
       await openNewModal(page, 'Test Company', 'Software Engineer');
 
-      // Use locator('select').first() to target Status unambiguously
-      // (Source is now a datalist input, not a select, but both have combobox role)
-      await page.locator('select').first().selectOption('APPLIED');
+      await page.getByLabel('Status', { exact: true }).selectOption('APPLIED');
       await page.getByPlaceholder('Remote / Hybrid').fill('Remote');
-      await page.getByPlaceholder('$140k - $180k').fill('$150k');
+      await page.getByLabel('Salary from').fill('150k');
       await page.getByRole('button', { name: /save/i }).click();
 
       await expect(page.getByText('Application Added')).toBeVisible({ timeout: 5000 });
       await expect(page.getByText('Test Company', { exact: true })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Software Engineer' })).toBeVisible();
+      await expect(page.getByRole('article', { name: 'Software Engineer at Test Company' })).toContainText('$150K');
     });
 
     test('should require company and role', async ({ page }) => {
@@ -141,7 +140,7 @@ test.describe('Applications', () => {
     test('should edit an existing application', async ({ page }) => {
       await page.getByText('Edit Test Co', { exact: true }).click();
       await page.getByPlaceholder('Acme Corp').fill('Updated Company');
-      await page.locator('select').first().selectOption('INTERVIEWING');
+      await page.getByLabel('Status', { exact: true }).selectOption('INTERVIEWING');
       await page.getByRole('button', { name: /save/i }).click();
 
       await expect(page.getByText('Application Updated')).toBeVisible({ timeout: 5000 });
@@ -232,7 +231,7 @@ test.describe('Applications', () => {
 
       for (const app of apps) {
         await openNewModal(page, app.company, app.role);
-        await page.locator('select').first().selectOption(app.status);
+        await page.getByLabel('Status', { exact: true }).selectOption(app.status);
         await page.getByRole('button', { name: /save/i }).click();
         await expect(page.getByText(app.company, { exact: true })).toBeVisible();
       }

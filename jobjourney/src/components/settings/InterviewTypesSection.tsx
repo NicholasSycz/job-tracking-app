@@ -4,7 +4,7 @@ import { Layers, Plus } from 'lucide-react';
 import { UserSettings } from '../../types';
 import { useToast } from '../../contexts/ToastContext';
 import { apiService } from '../../services/apiService';
-import { DEFAULT_INTERVIEW_TYPES } from '../../constants';
+import { DEFAULT_INTERVIEW_TYPES, isCodingChallengeType, resolveInterviewTypes } from '../../constants';
 import ListEditor from './ListEditor';
 import { slugify } from './slugify';
 
@@ -16,14 +16,14 @@ interface Props {
 const InterviewTypesSection: React.FC<Props> = ({ userSettings, onUpdateSettings }) => {
   const { showSuccess, showError } = useToast();
   const [interviewTypes, setInterviewTypes] = useState<{ value: string; label: string }[]>(
-    userSettings?.interviewTypes ?? DEFAULT_INTERVIEW_TYPES
+    resolveInterviewTypes(userSettings?.interviewTypes)
   );
   const [newLabel, setNewLabel] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (userSettings) {
-      setInterviewTypes(userSettings.interviewTypes ?? DEFAULT_INTERVIEW_TYPES);
+      setInterviewTypes(resolveInterviewTypes(userSettings.interviewTypes));
     }
   }, [userSettings]);
 
@@ -31,7 +31,7 @@ const InterviewTypesSection: React.FC<Props> = ({ userSettings, onUpdateSettings
     const label = newLabel.trim();
     if (!label) return;
     const value = slugify(label);
-    if (interviewTypes.find(t => t.value === value)) {
+    if (interviewTypes.find(t => t.value === value || (isCodingChallengeType(t.value) && isCodingChallengeType(value)))) {
       showError('Duplicate', 'An interview type with that value already exists.');
       return;
     }
@@ -57,8 +57,8 @@ const InterviewTypesSection: React.FC<Props> = ({ userSettings, onUpdateSettings
       icon={<Layers className="text-blue-600 dark:text-blue-400" size={20} />}
       iconClass="bg-blue-100 dark:bg-blue-900/30"
       title="Interview Types"
-      description="Customize the interview round types available in the application form"
-      items={interviewTypes.map(t => ({ key: t.value, label: t.label, secondary: t.value }))}
+      description="Coding challenges are tracked separately from interview results."
+      items={interviewTypes.map(t => ({ key: t.value, label: t.label, secondary: t.value, fixed: isCodingChallengeType(t.value) }))}
       emptyMessage="No interview types yet. Add some below."
       onRemove={key => setInterviewTypes(prev => prev.filter(t => t.value !== key))}
       onReset={() => setInterviewTypes(DEFAULT_INTERVIEW_TYPES)}

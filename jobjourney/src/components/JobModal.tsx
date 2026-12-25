@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Save, Link2, MapPin, DollarSign, Calendar, Briefcase, Loader2, Bell, Clock } from 'lucide-react';
 import { JobApplication, JobApplicationCreateInput, ApplicationStatus, InterviewRound } from '../types';
-import { DEFAULT_JOB_SOURCES, DEFAULT_RECRUITING_SERVICES, DEFAULT_INTERVIEW_TYPES } from '../constants';
+import { DEFAULT_JOB_SOURCES, DEFAULT_RECRUITING_SERVICES, resolveInterviewTypes } from '../constants';
 import { getInterviews } from '../utils/interview';
 import { findJobSource } from '../utils/jobSource';
 import { statusLabel } from '../utils/status';
@@ -36,7 +36,7 @@ function salaryDraftFor(job?: JobApplication): SalaryDraft {
 const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSaving = false, jobSources, recruitingServices, interviewTypes }) => {
   const resolvedSources = jobSources ?? DEFAULT_JOB_SOURCES;
   const resolvedServices = recruitingServices ?? DEFAULT_RECRUITING_SERVICES;
-  const resolvedInterviewTypes = interviewTypes ?? DEFAULT_INTERVIEW_TYPES;
+  const resolvedInterviewTypes = resolveInterviewTypes(interviewTypes);
   const [salaryDraft, setSalaryDraft] = useState<SalaryDraft>(() => salaryDraftFor());
   const [initialSalaryDraft, setInitialSalaryDraft] = useState<SalaryDraft>(salaryDraft);
   const [formData, setFormData] = useState<Partial<JobApplication>>({
@@ -106,11 +106,12 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
     setFormData(p => ({ ...p, interviews: (p.interviews ?? []).map(r => r.id === id ? { ...r, ...patch } : r) }));
   const removeRound = (id: string) =>
     setFormData(p => ({ ...p, interviews: (p.interviews ?? []).filter(r => r.id !== id) }));
-  const addRound = () =>
-    setFormData(p => ({ ...p, interviews: [...(p.interviews ?? []), { id: crypto.randomUUID(), type: '', scheduledAt: '', outcome: undefined, notes: '' }] }));
+  const addRound = (type = '') =>
+    setFormData(p => ({ ...p, interviews: [...(p.interviews ?? []), { id: crypto.randomUUID(), type, scheduledAt: '', outcome: undefined, notes: '' }] }));
 
   if (!isOpen) return null;
 
+  const missingRoundDate = interviews.some(round => !round.scheduledAt && (round.type || round.outcome || round.notes?.trim()));
   const salaryError = salaryDraftError(salaryDraft);
   const storedSource = resolvedSources.find(s => s.value === editingJob?.source);
 
@@ -133,7 +134,7 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
   };
 
   const handleSave = async () => {
-    if (!formData.company || !formData.role || salaryError) return;
+    if (!formData.company || !formData.role || missingRoundDate || salaryError) return;
     // Resolve the label only on submit so typing never replaces part of the input.
     // An untouched edit keeps the stored value, even if it was removed from Settings.
     const typed = formData.source?.trim();
@@ -193,12 +194,13 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="application-form-title" className="fixed inset-0 z-50 flex items-center justify-end bg-slate-900/60 dark:bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-300">
-      <div 
-        className="w-full max-w-2xl h-full bg-white dark:bg-slate-950 shadow-2xl flex flex-col animate-in slide-in-from-right duration-500 overflow-y-auto border-l dark:border-slate-800"
+    <div role="dialog" aria-modal="true" aria-labelledby="application-form-title" className="application-dialog fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 dark:bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-300">
+      <div
+        className="w-full max-w-3xl h-full md:max-h-[92dvh] md:rounded-2xl bg-white dark:bg-slate-950 shadow-2xl flex flex-col overflow-y-auto"
       >
-        <div className="mobile-modal-header sticky top-0 bg-white/80 dark:bg-slate-950/80 backdrop-blur-md border-b border-slate-100 dark:border-slate-800 p-4 sm:p-6 flex justify-between items-center gap-2 z-10 transition-colors">
-          <h2 id="application-form-title" className="text-lg sm:text-xl font-bold text-slate-800 dark:text-white">
+        <div className="mobile-modal-header sticky top-0 bg-white/80 dark:bg-slate-950/80 backdrop-blur-md border-b border-slate-100 dark:border-slate-800 p-4 sm:px-6 sm:py-4 flex justify-between items-center gap-2 z-10 transition-colors">
+          <h2 id="application-form-title" className="flex items-center gap-3 text-lg sm:text-xl font-bold tracking-tight text-slate-800 dark:text-white">
+            <span className="hidden sm:grid place-items-center h-10 w-10 rounded-xl bg-emerald-50 text-emerald-700"><Briefcase size={19} /></span>
             {editingJob ? 'Refine Application' : 'Track New Opportunity'}
           </h2>
           <button onClick={onClose} aria-label="Close application form" className="shrink-0 p-2.5 hover:bg-slate-100 dark:hover:bg-slate-900 rounded-full text-slate-400 transition-colors">
@@ -206,29 +208,29 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
           </button>
         </div>
 
-        <div className="p-4 sm:p-8 space-y-6 sm:space-y-8 flex-1">
+        <div className="application-fields p-4 sm:p-6 space-y-5 flex-1">
           {/* Main Info */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
             <div className="space-y-2">
-              <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em]">Company</label>
+              <label className="field-label" htmlFor="job-company">Company</label>
               <div className="relative">
                 <Briefcase className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-600" size={16} />
-                <input 
-                  type="text" 
+                <input id="job-company"
+                  type="text"
                   value={formData.company}
                   onChange={e => setFormData(p => ({ ...p, company: e.target.value }))}
-                  placeholder="Acme Corp" 
+                  placeholder="Acme Corp"
                   className="w-full pl-10 pr-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/20 rounded-xl outline-none transition-all text-slate-800 dark:text-slate-200 text-sm"
                 />
               </div>
             </div>
             <div className="space-y-2">
-              <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em]">Role</label>
-              <input 
-                type="text" 
+              <label className="field-label" htmlFor="job-role">Role</label>
+              <input id="job-role"
+                type="text"
                 value={formData.role}
                 onChange={e => setFormData(p => ({ ...p, role: e.target.value }))}
-                placeholder="Senior Engineer" 
+                placeholder="Senior Engineer"
                 className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/20 rounded-xl outline-none transition-all text-slate-800 dark:text-slate-200 text-sm"
               />
             </div>
@@ -236,22 +238,22 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
              <div className="space-y-2">
-                <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em]">Status</label>
-                <select
+                <label className="field-label" htmlFor="job-status">Status</label>
+                <select id="job-status"
                   value={formData.status}
                   onChange={e => setFormData(p => ({ ...p, status: e.target.value as ApplicationStatus }))}
-                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 rounded-xl outline-none appearance-none text-slate-800 dark:text-slate-200 text-sm cursor-pointer"
+                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 rounded-xl outline-none text-slate-800 dark:text-slate-200 text-sm cursor-pointer"
                 >
                   {Object.values(ApplicationStatus).map(s => (
                     <option key={s} value={s} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200">
-                      {statusLabel(s)}
+                      {statusLabel(s).charAt(0) + statusLabel(s).slice(1).toLowerCase()}
                     </option>
                   ))}
                 </select>
              </div>
              <div className="space-y-2">
-                <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em]">Source</label>
-                <input
+                <label className="field-label" htmlFor="job-source">Source</label>
+                <input id="job-source"
                   type="text"
                   list="job-sources-datalist"
                   value={formData.source ?? storedSource?.label ?? editingJob?.source ?? ''}
@@ -269,10 +271,10 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
                 </datalist>
              </div>
              <div className="space-y-2">
-                <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em]">Application Date</label>
+                <label className="field-label" htmlFor="job-application-date">Application Date</label>
                 <div className="relative">
                   <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-600" size={16} />
-                  <input
+                  <input id="job-application-date"
                     type="date"
                     value={formData.dateApplied}
                     onChange={e => setFormData(p => ({ ...p, dateApplied: e.target.value }))}
@@ -282,22 +284,40 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
              </div>
           </div>
 
-          <div className="space-y-2">
-            <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em]">Location</label>
-            <div className="relative">
-              <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-600" size={16} />
-              <input
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
+            <div className="space-y-2">
+              <label className="field-label" htmlFor="job-location">Location</label>
+              <div className="relative">
+                <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-600" size={16} />
+                <input id="job-location"
+                  type="text"
+                  value={formData.location}
+                  onChange={e => setFormData(p => ({ ...p, location: e.target.value }))}
+                  placeholder="Remote / Hybrid"
+                  className="w-full pl-10 pr-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 rounded-xl outline-none transition-all text-slate-800 dark:text-slate-200 text-sm"
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <label className="field-label" htmlFor="job-recruiting-service">Recruiting Service</label>
+              <input id="job-recruiting-service"
                 type="text"
-                value={formData.location}
-                onChange={e => setFormData(p => ({ ...p, location: e.target.value }))}
-                placeholder="Remote / Hybrid"
-                className="w-full pl-10 pr-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 rounded-xl outline-none transition-all text-slate-800 dark:text-slate-200 text-sm"
+                list="recruiting-services-datalist"
+                value={formData.recruitingService ?? ''}
+                onChange={e => setFormData(p => ({ ...p, recruitingService: e.target.value }))}
+                placeholder="Select or type a service…"
+                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/20 rounded-xl outline-none transition-all text-slate-800 dark:text-slate-200 text-sm"
               />
+              <datalist id="recruiting-services-datalist">
+                {resolvedServices.map(svc => (
+                  <option key={svc} value={svc} />
+                ))}
+              </datalist>
             </div>
           </div>
 
           <div className="space-y-2">
-            <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em]">Compensation</label>
+            <p className="field-label">Compensation</p>
             <SalaryInput
               value={salaryDraft}
               onChange={patch => setSalaryDraft(d => ({ ...d, ...patch }))}
@@ -306,63 +326,48 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
           </div>
 
           <div className="space-y-2">
-            <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em]">Recruiting Service</label>
-            <input
-              type="text"
-              list="recruiting-services-datalist"
-              value={formData.recruitingService ?? ''}
-              onChange={e => setFormData(p => ({ ...p, recruitingService: e.target.value }))}
-              placeholder="Select or type a service…"
-              className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/20 rounded-xl outline-none transition-all text-slate-800 dark:text-slate-200 text-sm"
-            />
-            <datalist id="recruiting-services-datalist">
-              {resolvedServices.map(svc => (
-                <option key={svc} value={svc} />
-              ))}
-            </datalist>
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em]">Application Link</label>
+            <label className="field-label" htmlFor="job-application-link">Application Link</label>
             <div className="relative">
               <Link2 className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-600" size={16} />
-              <input 
-                type="url" 
+              <input id="job-application-link"
+                type="url"
                 value={formData.link}
                 onChange={e => setFormData(p => ({ ...p, link: e.target.value }))}
-                placeholder="URL to posting..." 
+                placeholder="URL to posting..."
                 className="w-full pl-10 pr-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 rounded-xl outline-none transition-all text-slate-800 dark:text-slate-200 text-sm"
               />
             </div>
           </div>
 
-          <div className="space-y-2">
-            <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em]">Job Description</label>
-            <textarea 
-              rows={5}
-              value={formData.description}
-              onChange={e => setFormData(p => ({ ...p, description: e.target.value }))}
-              placeholder="Paste job description here..."
-              className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 rounded-2xl outline-none transition-all resize-none text-slate-800 dark:text-slate-200 text-sm leading-relaxed"
-            />
-          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
+            <div className="space-y-2">
+              <label className="field-label" htmlFor="job-job-description">Job Description</label>
+              <textarea id="job-job-description"
+                rows={4}
+                value={formData.description}
+                onChange={e => setFormData(p => ({ ...p, description: e.target.value }))}
+                placeholder="Paste job description here..."
+                className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 rounded-2xl outline-none transition-all resize-none text-slate-800 dark:text-slate-200 text-sm leading-relaxed"
+              />
+            </div>
 
-          <div className="space-y-2">
-            <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em]">Application Notes</label>
-            <textarea
-              rows={3}
-              value={formData.notes}
-              onChange={e => setFormData(p => ({ ...p, notes: e.target.value }))}
-              placeholder="Contacts, referral info, timeline details..."
-              className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 rounded-2xl outline-none transition-all resize-none text-slate-800 dark:text-slate-200 text-sm leading-relaxed"
-            />
+            <div className="space-y-2">
+              <label className="field-label" htmlFor="job-application-notes">Application Notes</label>
+              <textarea id="job-application-notes"
+                rows={4}
+                value={formData.notes}
+                onChange={e => setFormData(p => ({ ...p, notes: e.target.value }))}
+                placeholder="Contacts, referral info, timeline details..."
+                className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 rounded-2xl outline-none transition-all resize-none text-slate-800 dark:text-slate-200 text-sm leading-relaxed"
+              />
+            </div>
           </div>
 
           {/* Follow-up Reminder */}
           <div className="space-y-4 p-4 bg-amber-50/50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800/50 rounded-2xl">
             <div className="flex items-center gap-3">
               <Bell className="text-amber-600 dark:text-amber-500" size={18} />
-              <span className="text-[10px] font-bold text-amber-700 dark:text-amber-500 uppercase tracking-[0.2em]">Follow-up Reminder</span>
+              <span className="text-sm font-bold text-amber-800 dark:text-amber-400">Follow-up Reminder</span>
             </div>
 
             <label className="flex items-center gap-3 cursor-pointer">
@@ -448,21 +453,20 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
             <StatusHistory applicationId={editingJob.id} isOpen={isOpen} />
           )}
 
-          <div className="pb-12" />
         </div>
 
-        <div className="sticky bottom-0 bg-white dark:bg-slate-950 border-t border-slate-100 dark:border-slate-800 p-4 sm:p-6 flex gap-3 sm:gap-4 transition-colors" style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom, 0px))" }}>
+        <div className="sticky bottom-0 bg-white dark:bg-slate-950 border-t border-slate-100 dark:border-slate-800 p-4 sm:px-6 flex gap-3 justify-end transition-colors" style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom, 0px))" }}>
           <button
             onClick={onClose}
             disabled={isSaving}
-            className="min-w-0 flex-1 py-3 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm sm:text-base font-bold text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors disabled:opacity-50"
+            className="min-w-0 flex-1 md:flex-none md:px-6 py-3 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors disabled:opacity-50"
           >
             Cancel
           </button>
           <button
             onClick={handleSave}
-            disabled={!formData.company || !formData.role || !!salaryError || isSaving}
-            className="min-w-0 flex-1 flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-3 sm:px-8 py-3 rounded-2xl text-sm sm:text-base font-bold transition-all disabled:opacity-50 shadow-lg shadow-emerald-200 dark:shadow-none"
+            disabled={!formData.company || !formData.role || missingRoundDate || !!salaryError || isSaving}
+            className="min-w-0 flex-1 md:flex-none flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-3 sm:px-6 py-3 rounded-xl text-sm font-semibold transition-all disabled:opacity-50 shadow-sm"
           >
             {isSaving ? <Loader2 size={20} className="animate-spin" /> : <Save size={20} />}
             {isSaving ? 'Saving...' : 'Save Details'}

@@ -69,7 +69,7 @@ const ActivityTimelineCard: React.FC<{ applications: JobApplication[] }> = ({ ap
                 label={{ value: `avg ${formatRate(average)}`, position: 'insideTopRight', fontSize: 11, fill: axisStyle.fill }}
               />
             )}
-            <Bar dataKey="count" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={40} />
+            <Bar dataKey="count" fill="var(--primary)" radius={[4, 4, 0, 0]} maxBarSize={40} />
           </BarChart>
         </ResponsiveContainer>
       </div>

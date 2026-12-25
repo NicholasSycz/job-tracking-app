@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from "react";
-import { Mail, Lock, Loader2, ArrowRight, User } from "lucide-react";
+import { Mail, Lock, Loader2, ArrowRight, User, Eye, EyeOff } from "lucide-react";
+import Brand from "./layout/Brand";
+import Flight from "./layout/Flight";
 import { AuthUser } from "../types";
 import { API_BASE_URL } from "../config";
 
@@ -15,6 +17,7 @@ const LoginView: React.FC<Props> = ({ onLogin, inviteToken, initialResetToken })
   const [mode, setMode] = useState<AuthMode>(initialResetToken ? "reset-password" : inviteToken ? "signup" : "login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [password, setPassword] = useState("");
   const [resetToken, setResetToken] = useState(initialResetToken ?? "");
   const [isLoading, setIsLoading] = useState(false);
@@ -115,37 +118,32 @@ const LoginView: React.FC<Props> = ({ onLogin, inviteToken, initialResetToken })
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-6 transition-colors duration-300">
-      <div className="max-w-md w-full">
-        <div className="text-center mb-10">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-emerald-600 rounded-2xl text-white font-black text-3xl mb-4 shadow-xl shadow-emerald-200 dark:shadow-none animate-in zoom-in duration-500">
-            J
-          </div>
-          <h1 className="text-3xl font-black text-slate-800 dark:text-white tracking-tight mb-2">
-            JobJourney
-          </h1>
-          <p className="text-slate-500 dark:text-slate-400">
-            {mode === "login" && "Your career milestone starts here."}
+    <div className="auth-layout">
+      <Flight />
+      <div className="auth-content">
+        <h1><Brand /></h1>
+        <div className="auth-form">
+          <h2>
+            {mode === "login" && "Welcome back"}
+            {mode === "signup" && "Create your account"}
+            {mode === "forgot-password" && "Forgot your password?"}
+            {mode === "reset-password" && "Set a new password"}
+          </h2>
+          <p className="auth-intro">
+            {mode === "login" && "Sign in to your JobJourney account."}
             {mode === "signup" && (inviteToken
-              ? "You've been invited — create an account to join the workspace."
-              : "Start your professional voyage today.")}
-            {mode === "forgot-password" && "Enter your email to reset your password."}
-            {mode === "reset-password" && "Create a new password for your account."}
+              ? "Create an account to join the workspace you were invited to."
+              : "Keep your applications, interviews and follow-ups together.")}
+            {mode === "forgot-password" && "Enter your email to receive a reset link."}
+            {mode === "reset-password" && "Choose a password with at least six characters."}
           </p>
-        </div>
 
-        <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 shadow-2xl shadow-slate-200 dark:shadow-none border border-slate-100 dark:border-slate-800 transition-colors">
           {/* Google Login Button - only show for login/signup */}
-          {(mode === "login" || mode === "signup") && (
+          {googleConfigured && (mode === "login" || mode === "signup") && (
           <button
             onClick={handleGoogleLogin}
-            disabled={isLoading || isGoogleLoading || !googleConfigured}
-            className={`w-full flex items-center justify-center gap-3 py-3.5 px-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl font-bold text-slate-700 dark:text-slate-200 transition-all mb-6 group disabled:opacity-50 ${
-              googleConfigured
-                ? "hover:bg-slate-50 dark:hover:bg-slate-700/50 cursor-pointer"
-                : "cursor-not-allowed"
-            }`}
-            title={!googleConfigured ? "Google OAuth not configured" : undefined}
+            disabled={isLoading || isGoogleLoading}
+            className="google-signin"
           >
             {isGoogleLoading ? (
               <Loader2 size={20} className="animate-spin text-emerald-500" />
@@ -177,7 +175,7 @@ const LoginView: React.FC<Props> = ({ onLogin, inviteToken, initialResetToken })
           </button>
           )}
 
-          {(mode === "login" || mode === "signup") && (
+          {googleConfigured && (mode === "login" || mode === "signup") && (
           <div className="relative flex items-center mb-6">
             <div className="flex-grow border-t border-slate-100 dark:border-slate-800"></div>
             <span className="flex-shrink mx-4 text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-600">
@@ -188,7 +186,7 @@ const LoginView: React.FC<Props> = ({ onLogin, inviteToken, initialResetToken })
           )}
 
           {error && (
-            <div className="mb-4 text-xs font-semibold text-red-600 bg-red-50 dark:bg-red-900/30 dark:text-red-300 px-3 py-2 rounded-xl">
+            <div role="alert" className="mb-4 text-xs font-semibold text-red-600 bg-red-50 dark:bg-red-900/30 dark:text-red-300 px-3 py-2 rounded-xl">
               {error}
             </div>
           )}
@@ -205,8 +203,7 @@ const LoginView: React.FC<Props> = ({ onLogin, inviteToken, initialResetToken })
           >
             {mode === "signup" && (
               <div className="space-y-1.5 animate-in zoom-in-95 duration-200">
-                <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest ml-1">
-                  Full Name
+                <label htmlFor="auth-name">Full name
                 </label>
                 <div className="relative">
                   <User
@@ -214,12 +211,12 @@ const LoginView: React.FC<Props> = ({ onLogin, inviteToken, initialResetToken })
                     size={18}
                   />
                   <input
-                    type="text"
+                    id="auth-name" autoComplete="name" type="text"
                     required={mode === "signup"}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Alex Explorer"
-                    className="w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 focus:border-emerald-500 dark:focus:border-emerald-500 rounded-2xl outline-none transition-all dark:text-white text-sm"
+                    className="auth-input"
                   />
                 </div>
               </div>
@@ -227,8 +224,7 @@ const LoginView: React.FC<Props> = ({ onLogin, inviteToken, initialResetToken })
 
             {(mode === "login" || mode === "signup" || mode === "forgot-password") && (
               <div className="space-y-1.5">
-                <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest ml-1">
-                  Work Email
+                <label htmlFor="auth-email">Email address
                 </label>
                 <div className="relative">
                   <Mail
@@ -236,12 +232,12 @@ const LoginView: React.FC<Props> = ({ onLogin, inviteToken, initialResetToken })
                     size={18}
                   />
                   <input
-                    type="email"
+                    id="auth-email" autoComplete="email" type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@company.com"
-                    className="w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 focus:border-emerald-500 dark:focus:border-emerald-500 rounded-2xl outline-none transition-all dark:text-white text-sm"
+                    className="auth-input"
                   />
                 </div>
               </div>
@@ -250,18 +246,19 @@ const LoginView: React.FC<Props> = ({ onLogin, inviteToken, initialResetToken })
             {(mode === "login" || mode === "signup" || mode === "reset-password") && (
               <div className="space-y-1.5">
                 <div className="flex justify-between items-center">
-                  <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest ml-1">
+                  <label htmlFor="auth-password">
                     {mode === "reset-password" ? "New Password" : "Password"}
                   </label>
                   {mode === "login" && (
                     <button
                       type="button"
                       onClick={() => {
+                        setPasswordVisible(false);
                         setMode("forgot-password");
                         setError(null);
                         setSuccessMessage(null);
                       }}
-                      className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
+                      className="auth-link"
                     >
                       Forgot password?
                     </button>
@@ -273,14 +270,21 @@ const LoginView: React.FC<Props> = ({ onLogin, inviteToken, initialResetToken })
                     size={18}
                   />
                   <input
-                    type="password"
+                    id="auth-password"
+                    type={passwordVisible ? "text" : "password"}
+                    autoComplete={mode === "login" ? "current-password" : "new-password"}
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
                     minLength={6}
-                    className="w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 focus:border-emerald-500 dark:focus:border-emerald-500 rounded-2xl outline-none transition-all dark:text-white text-sm"
+                    className="auth-input"
                   />
+                  <button type="button" className="password-toggle"
+                    aria-label={passwordVisible ? "Hide password" : "Show password"}
+                    onClick={() => setPasswordVisible(visible => !visible)}>
+                    {passwordVisible ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
                 </div>
               </div>
             )}
@@ -288,7 +292,7 @@ const LoginView: React.FC<Props> = ({ onLogin, inviteToken, initialResetToken })
             <button
               type="submit"
               disabled={isLoading || isGoogleLoading}
-              className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-70 text-white py-4 rounded-2xl font-bold flex items-center justify-center gap-2 transition-all shadow-lg shadow-emerald-100 dark:shadow-none group mt-2"
+              className="auth-submit group"
             >
               {isLoading ? (
                 <Loader2 size={20} className="animate-spin" />
@@ -309,16 +313,17 @@ const LoginView: React.FC<Props> = ({ onLogin, inviteToken, initialResetToken })
             </button>
           </form>
 
-          <div className="mt-8 pt-6 border-t border-slate-50 dark:border-slate-800 text-center">
+          <div className="auth-switch">
             {(mode === "login" || mode === "signup") && (
               <>
-                <p className="text-xs text-slate-400 mb-4 font-medium">
+                <p>
                   {mode === "login"
-                    ? "New to the journey?"
+                    ? "New to JobJourney?"
                     : "Already have an account?"}
                 </p>
                 <button
                   onClick={() => {
+                    setPasswordVisible(false);
                     setMode(mode === "login" ? "signup" : "login");
                     setError(null);
                     setSuccessMessage(null);

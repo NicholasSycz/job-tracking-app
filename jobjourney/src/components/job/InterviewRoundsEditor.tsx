@@ -1,5 +1,6 @@
 import React from 'react';
-import { Video, Plus, Trash2, Calendar, CheckCircle2, XCircle, MinusCircle } from 'lucide-react';
+import { Code2, Video, Plus, Trash2, Calendar, CheckCircle2, XCircle, MinusCircle } from 'lucide-react';
+import { CODING_CHALLENGE_TYPE, isCodingChallengeType } from '../../constants';
 import { InterviewOutcome, InterviewRound } from '../../types';
 
 // Converts an ISO string to the datetime-local input format (YYYY-MM-DDTHH:mm).
@@ -27,7 +28,7 @@ interface Props {
   interviewTypes: { value: string; label: string }[];
   reminderEnabled: boolean;
   reminderSentAt?: string | null;
-  onAddRound: () => void;
+  onAddRound: (type?: string) => void;
   onUpdateRound: (id: string, patch: Partial<InterviewRound>) => void;
   onRemoveRound: (id: string) => void;
   onReminderChange: (enabled: boolean) => void;
@@ -43,6 +44,7 @@ const InterviewRoundsEditor: React.FC<Props> = ({
   onRemoveRound,
   onReminderChange,
 }) => {
+  const challenge = interviewTypes.find(type => isCodingChallengeType(type.value)) ?? CODING_CHALLENGE_TYPE;
   const hasScheduledRound = interviews.some(r => r.scheduledAt);
 
   return (
@@ -50,25 +52,31 @@ const InterviewRoundsEditor: React.FC<Props> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Video className="text-blue-600 dark:text-blue-500" size={18} />
-          <span className="text-[10px] font-bold text-blue-700 dark:text-blue-500 uppercase tracking-[0.2em]">Interview Rounds</span>
+          <span className="text-sm font-bold text-blue-800 dark:text-blue-300">Interview rounds & challenges</span>
         </div>
-        <button
-          type="button"
-          onClick={onAddRound}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors"
-        >
-          <Plus size={14} /> Add round
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => onAddRound(challenge.value)}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-lg">
+            <Code2 size={15} /> Add challenge
+          </button>
+          <button
+            type="button"
+            onClick={() => onAddRound()}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors"
+          >
+            <Plus size={14} /> Add round
+          </button>
+        </div>
       </div>
 
       {interviews.length === 0 && (
-        <p className="text-sm text-slate-400 dark:text-slate-600 italic">No interview rounds yet. Add one when an interview is scheduled.</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">Log each interview or coding challenge with its date and outcome.</p>
       )}
 
       {interviews.map((round, idx) => (
         <div key={round.id} className="space-y-3 p-3 bg-white dark:bg-slate-900/40 border border-blue-100 dark:border-blue-900/40 rounded-xl">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-600 dark:text-slate-300">Round {idx + 1}</span>
+            <span className="text-xs font-bold text-slate-600 dark:text-slate-300">Round {idx + 1}{isCodingChallengeType(round.type) && ' · Coding challenge'}</span>
             <button
               type="button"
               onClick={() => onRemoveRound(round.id)}
@@ -80,16 +88,18 @@ const InterviewRoundsEditor: React.FC<Props> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex min-w-0 max-w-full items-center gap-2">
-              <Calendar className="shrink-0 text-slate-400" size={16} />
+            <div className="flex w-full sm:w-auto min-w-0 max-w-full items-center gap-2">
+              <Calendar className="hidden sm:block shrink-0 text-slate-400" size={16} />
               <input
                 type="datetime-local"
+                aria-label={`Round ${idx + 1} date and time`}
                 value={toDatetimeLocalValue(round.scheduledAt)}
                 onChange={e => onUpdateRound(round.id, { scheduledAt: e.target.value || '' })}
-                className="min-w-0 w-full px-3 py-1.5 text-sm bg-white dark:bg-slate-800 border border-blue-200 dark:border-blue-800 rounded-lg focus:border-blue-500 outline-none text-slate-700 dark:text-slate-300"
+                className="min-w-0 w-full px-1.5 sm:px-3 py-1.5 text-sm bg-white dark:bg-slate-800 border border-blue-200 dark:border-blue-800 rounded-lg focus:border-blue-500 outline-none text-slate-700 dark:text-slate-300"
               />
             </div>
             <select
+              aria-label={`Round ${idx + 1} type`}
               value={round.type ?? ''}
               onChange={e => onUpdateRound(round.id, { type: e.target.value })}
               className="px-3 py-1.5 text-sm bg-white dark:bg-slate-800 border border-blue-200 dark:border-blue-800 rounded-lg focus:border-blue-500 outline-none text-slate-700 dark:text-slate-300 cursor-pointer"
@@ -104,12 +114,16 @@ const InterviewRoundsEditor: React.FC<Props> = ({
             </select>
           </div>
 
+          {!round.scheduledAt && (round.type || round.outcome || round.notes?.trim()) && (
+            <p role="status" className="text-xs text-amber-800 dark:text-amber-300">Enter a date and time to save this round.</p>
+          )}
           <div className="space-y-2">
             <span className="text-xs text-slate-500 dark:text-slate-400">Outcome:</span>
             <div className="flex gap-2 flex-wrap">
               {OUTCOME_OPTIONS.map(opt => (
                 <button
                   key={opt.value}
+                  aria-pressed={round.outcome === opt.value}
                   type="button"
                   onClick={() => onUpdateRound(round.id, { outcome: round.outcome === opt.value ? undefined : opt.value })}
                   className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${round.outcome === opt.value ? opt.active : opt.inactive}`}
@@ -141,7 +155,7 @@ const InterviewRoundsEditor: React.FC<Props> = ({
             onChange={e => onReminderChange(e.target.checked)}
             className="w-5 h-5 rounded border-blue-300 dark:border-blue-700 text-blue-600 focus:ring-blue-500"
           />
-          <span className="text-sm text-slate-700 dark:text-slate-300">Remind me before the next interview</span>
+          <span className="text-sm text-slate-700 dark:text-slate-300">Remind me before the next interview or challenge</span>
         </label>
       )}
 

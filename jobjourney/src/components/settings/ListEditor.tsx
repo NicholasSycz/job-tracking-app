@@ -6,6 +6,7 @@ import SettingsSection from './SettingsSection';
 export interface ListEditorItem {
   /** Stable identity, passed back to onRemove. */
   key: string;
+  fixed?: boolean;
   label: string;
   /** Shown in mono next to the label, for value-backed lists. */
   secondary?: string;
@@ -71,13 +72,17 @@ const ListEditor: React.FC<Props> = ({
               <span className="ml-2 text-xs text-slate-400 dark:text-slate-600 font-mono">{item.secondary}</span>
             )}
           </div>
-          <button
-            onClick={() => onRemove(item.key)}
-            aria-label={`Remove ${item.label}`}
-            className="p-1 text-slate-400 hover:text-rose-500 transition-colors rounded-lg"
-          >
-            <X size={14} />
-          </button>
+          {item.fixed ? (
+            <span className="text-xs text-slate-500 dark:text-slate-400">Built-in</span>
+          ) : (
+            <button
+              onClick={() => onRemove(item.key)}
+              aria-label={`Remove ${item.label}`}
+              className="p-1 text-slate-400 hover:text-rose-500 transition-colors rounded-lg"
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
       ))}
     </div>

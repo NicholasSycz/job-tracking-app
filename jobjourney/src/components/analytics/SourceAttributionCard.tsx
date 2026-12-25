@@ -4,7 +4,7 @@ import { Layers } from 'lucide-react';
 
 import { JobApplication, ApplicationStatus } from '../../types';
 import { DEFAULT_JOB_SOURCES } from '../../constants';
-import { hasInterview } from '../../utils/interview';
+import { hasCodingChallenge, hasInterview, hasReachedStatus } from '../../utils/interview';
 import { useChartTheme } from './chartTheme';
 import AnalyticsCard from './AnalyticsCard';
 
@@ -20,18 +20,20 @@ const SourceAttributionCard: React.FC<{ applications: JobApplication[] }> = ({ a
   const { axisStyle, gridColor, tooltipStyle, tooltipCursorFill } = useChartTheme();
 
   const sourceData = useMemo(() => {
-    const sources: Record<string, { apps: number; interviews: number; offers: number }> = {};
+    const sources: Record<string, { apps: number; challenges: number; interviews: number; offers: number }> = {};
     applications.forEach(app => {
       const src = app.source || 'other';
-      if (!sources[src]) sources[src] = { apps: 0, interviews: 0, offers: 0 };
+      if (!sources[src]) sources[src] = { apps: 0, challenges: 0, interviews: 0, offers: 0 };
       sources[src].apps++;
+      if (hasCodingChallenge(app)) sources[src].challenges++;
       if (hasInterview(app)) sources[src].interviews++;
-      if (app.status === ApplicationStatus.OFFER) sources[src].offers++;
+      if (hasReachedStatus(app, ApplicationStatus.OFFER)) sources[src].offers++;
     });
     return Object.entries(sources)
       .map(([key, v]) => ({
         name: SOURCE_LABELS[key] ?? key,
         Applications: v.apps,
+        Challenges: v.challenges,
         Interviews: v.interviews,
         Offers: v.offers,
       }))
@@ -55,9 +57,10 @@ const SourceAttributionCard: React.FC<{ applications: JobApplication[] }> = ({ a
             <YAxis axisLine={false} tickLine={false} fontSize={11} tick={axisStyle} allowDecimals={false} />
             <Tooltip cursor={{ fill: tooltipCursorFill }} contentStyle={tooltipStyle} />
             <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
-            <Bar dataKey="Applications" fill="#3b82f6" radius={[4, 4, 0, 0]} barSize={24} />
-            <Bar dataKey="Interviews" fill="#10b981" radius={[4, 4, 0, 0]} barSize={24} />
-            <Bar dataKey="Offers" fill="#14b8a6" radius={[4, 4, 0, 0]} barSize={24} />
+            <Bar dataKey="Applications" fill="#5265f6" radius={[4, 4, 0, 0]} maxBarSize={24} />
+            <Bar dataKey="Challenges" fill="#e69b38" radius={[4, 4, 0, 0]} maxBarSize={24} />
+            <Bar dataKey="Interviews" fill="#9463e6" radius={[4, 4, 0, 0]} maxBarSize={24} />
+            <Bar dataKey="Offers" fill="#12ad95" radius={[4, 4, 0, 0]} maxBarSize={24} />
           </BarChart>
         </ResponsiveContainer>
       </div>

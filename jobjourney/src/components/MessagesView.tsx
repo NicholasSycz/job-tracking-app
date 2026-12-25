@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Send, Trash2, MessageSquare } from 'lucide-react';
+import { ArrowLeft, Plus, Send, Trash2, MessageSquare } from 'lucide-react';
 import { AuthUser, Conversation, Message } from '../types';
 import { apiService } from '../services/apiService';
 import { useToast } from '../contexts/ToastContext';
@@ -43,12 +43,22 @@ const MessagesView: React.FC<Props> = ({ currentUser, onUnreadChange }) => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoadingList, setIsLoadingList] = useState(true);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
-  const [draft, setDraft] = useState('');
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const draft = selectedId ? drafts[selectedId] ?? '' : '';
   const [isSending, setIsSending] = useState(false);
   const [showNewModal, setShowNewModal] = useState(false);
   const [deletingMessageId, setDeletingMessageId] = useState<string | null>(null);
 
   const threadEndRef = useRef<HTMLDivElement | null>(null);
+  const activeThread = useRef<string | null>(null);
+
+  const selectConversation = (id: string | null) => {
+    if (id === activeThread.current) return;
+    activeThread.current = id;
+    setMessages([]);
+    setIsLoadingMessages(!!id);
+    setSelectedId(id);
+  };
 
   const selectedConversation = useMemo(
     () => conversations.find((c) => c.id === selectedId) ?? null,
@@ -80,16 +90,17 @@ const MessagesView: React.FC<Props> = ({ currentUser, onUnreadChange }) => {
       if (!opts.silent) setIsLoadingMessages(true);
       try {
         const list = await apiService.fetchMessages(conversationId);
+        if (activeThread.current !== conversationId) return false;
         setMessages(list);
-        return list;
+        return true;
       } catch (err) {
         console.error(err);
-        if (!opts.silent) {
+        if (!opts.silent && activeThread.current === conversationId) {
           showError('Load failed', 'Unable to load messages.');
         }
-        return [];
+        return false;
       } finally {
-        if (!opts.silent) setIsLoadingMessages(false);
+        if (!opts.silent && activeThread.current === conversationId) setIsLoadingMessages(false);
       }
     },
     [showError]
@@ -102,12 +113,9 @@ const MessagesView: React.FC<Props> = ({ currentUser, onUnreadChange }) => {
 
   // When selection changes, load messages + mark as read.
   useEffect(() => {
-    if (!selectedId) {
-      setMessages([]);
-      return;
-    }
+    if (!selectedId) return;
     (async () => {
-      await loadMessages(selectedId);
+      if (!await loadMessages(selectedId)) return;
       try {
         await apiService.markConversationRead(selectedId);
         setConversations((prev) =>
@@ -141,7 +149,7 @@ const MessagesView: React.FC<Props> = ({ currentUser, onUnreadChange }) => {
       const conversation = await apiService.createConversation(recipientUserId);
       setShowNewModal(false);
       await loadConversations({ silent: true });
-      setSelectedId(conversation.id);
+      selectConversation(conversation.id);
     } catch (err) {
       showError(
         'Unable to start conversation',
@@ -152,12 +160,14 @@ const MessagesView: React.FC<Props> = ({ currentUser, onUnreadChange }) => {
 
   const handleSend = async () => {
     const body = draft.trim();
-    if (!body || !selectedId) return;
+    if (!body || !selectedId || isSending) return;
     setIsSending(true);
     try {
       const newMessage = await apiService.sendMessage(selectedId, body);
-      setMessages((prev) => [...prev, newMessage]);
-      setDraft('');
+      if (activeThread.current === selectedId) {
+        setMessages(prev => prev.some(m => m.id === newMessage.id) ? prev : [...prev, newMessage]);
+      }
+      setDrafts(prev => prev[selectedId] === draft ? { ...prev, [selectedId]: '' } : prev);
       // Refresh the conversation list for the updated preview/lastMessageAt
       loadConversations({ silent: true });
     } catch (err) {
@@ -206,11 +216,11 @@ const MessagesView: React.FC<Props> = ({ currentUser, onUnreadChange }) => {
   return (
     <div className="animate-in fade-in duration-500">
       <div className="bg-white dark:bg-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
-        <div className="grid grid-cols-1 md:grid-cols-[320px_1fr] h-[calc(100vh-180px)] min-h-[500px]">
+        <div className="inbox grid grid-cols-1 md:grid-cols-[300px_minmax(0,1fr)] lg:grid-cols-[340px_minmax(0,1fr)]">
           {/* Conversation list */}
-          <aside className="border-r border-slate-200 dark:border-slate-800 flex flex-col min-h-0">
+          <aside className={`md:border-r border-slate-200 dark:border-slate-800 flex-col min-h-0 ${selectedConversation ? 'hidden md:flex' : 'flex'}`}>
             <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
-              <h2 className="text-sm font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
+              <h2 className="font-bold text-base">
                 Conversations
               </h2>
               <button
@@ -230,7 +240,7 @@ const MessagesView: React.FC<Props> = ({ currentUser, onUnreadChange }) => {
                 <div className="px-4 py-10 text-center text-sm text-slate-500 dark:text-slate-400">
                   <MessageSquare size={28} className="mx-auto mb-3 text-slate-300 dark:text-slate-700" />
                   <p className="font-semibold text-slate-600 dark:text-slate-400 mb-1">No conversations yet</p>
-                  <p className="text-xs">Click New to start one.</p>
+                  <p className="text-xs">Choose New to start one.</p>
                 </div>
               ) : (
                 <ul>
@@ -240,7 +250,7 @@ const MessagesView: React.FC<Props> = ({ currentUser, onUnreadChange }) => {
                     return (
                       <li key={c.id}>
                         <button
-                          onClick={() => setSelectedId(c.id)}
+                          onClick={() => selectConversation(c.id)}
                           className={`w-full flex items-center gap-3 px-4 py-3 border-b border-slate-100 dark:border-slate-900 transition-colors text-left ${
                             isActive
                               ? 'bg-emerald-50 dark:bg-emerald-900/10'
@@ -292,18 +302,21 @@ const MessagesView: React.FC<Props> = ({ currentUser, onUnreadChange }) => {
           </aside>
 
           {/* Thread */}
-          <section className="flex flex-col min-h-0">
+          <section className={`min-w-0 flex-col min-h-0 ${selectedConversation ? 'flex' : 'hidden md:flex'}`}>
             {!selectedConversation ? (
-              <div className="flex-1 flex items-center justify-center text-sm text-slate-500 dark:text-slate-400">
-                <div className="text-center">
-                  <MessageSquare size={32} className="mx-auto mb-3 text-slate-300 dark:text-slate-700" />
-                  <p className="font-semibold text-slate-600 dark:text-slate-400">Select a conversation</p>
-                  <p className="text-xs mt-1">Or start a new one using the button on the left.</p>
-                </div>
+              <div className="empty-panel bg-slate-50/60 dark:bg-slate-900">
+                <Send size={36} />
+                <h3>{conversations.length ? 'Select a conversation' : 'Start a conversation'}</h3>
+                <p>Share job leads and interview updates with your team.</p>
+                <button onClick={() => setShowNewModal(true)}><Plus size={16} />New message</button>
               </div>
             ) : (
               <>
-                <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3">
+                <div className="px-2 md:px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3">
+                  <button aria-label="Back to conversations" className="md:hidden grid place-items-center w-11 h-11 shrink-0 text-slate-500"
+                    onClick={() => selectConversation(null)}>
+                    <ArrowLeft size={20} />
+                  </button>
                   {selectedConversation.otherParticipants[0] && (
                     <img
                       src={participantAvatar(
@@ -314,11 +327,11 @@ const MessagesView: React.FC<Props> = ({ currentUser, onUnreadChange }) => {
                       className="w-9 h-9 rounded-full bg-emerald-100 dark:bg-emerald-900/40 object-cover"
                     />
                   )}
-                  <div>
-                    <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-slate-800 dark:text-slate-200">
                       {otherName(selectedConversation)}
                     </p>
-                    <p className="text-[10px] text-slate-400 dark:text-slate-500 uppercase tracking-widest">
+                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                       {selectedConversation.otherParticipants[0]?.email}
                     </p>
                   </div>
@@ -345,7 +358,7 @@ const MessagesView: React.FC<Props> = ({ currentUser, onUnreadChange }) => {
                         >
                           <div className={`max-w-[75%] flex items-end gap-2 ${isMine ? 'flex-row-reverse' : ''}`}>
                             <div
-                              className={`rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap break-words ${
+                              className={`min-w-0 rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] ${
                                 isDeleted
                                   ? 'bg-slate-100 dark:bg-slate-900 text-slate-400 dark:text-slate-500 italic'
                                   : isMine
@@ -369,7 +382,7 @@ const MessagesView: React.FC<Props> = ({ currentUser, onUnreadChange }) => {
                                 onClick={() => handleDelete(m.id)}
                                 disabled={deletingMessageId === m.id}
                                 title={isMine ? 'Delete message' : 'Delete message (owner)'}
-                                className="opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 disabled:opacity-40"
+                                className="md:opacity-0 focus-visible:opacity-100 group-hover:opacity-100 transition-opacity p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 disabled:opacity-40"
                               >
                                 <Trash2 size={14} />
                               </button>
@@ -385,11 +398,14 @@ const MessagesView: React.FC<Props> = ({ currentUser, onUnreadChange }) => {
                 <div className="border-t border-slate-200 dark:border-slate-800 p-3 flex items-end gap-2">
                   <textarea
                     value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setDrafts(prev => ({ ...prev, [selectedConversation.id]: value }));
+                    }}
                     onKeyDown={handleKeyDown}
                     placeholder="Write a message..."
                     rows={1}
-                    className="flex-1 resize-none px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/20 rounded-xl outline-none transition-all text-slate-800 dark:text-slate-200 text-sm max-h-40"
+                    className="min-w-0 flex-1 resize-none px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/20 rounded-xl outline-none transition-all text-slate-800 dark:text-slate-200 text-sm max-h-40"
                   />
                   <button
                     onClick={handleSend}

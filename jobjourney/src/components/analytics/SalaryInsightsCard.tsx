@@ -130,7 +130,7 @@ const SalaryInsightsCard: React.FC<{ applications: JobApplication[] }> = ({ appl
                       labelFormatter={(label) => `From ${label}`}
                       formatter={(value) => [value, 'Applications']}
                     />
-                    <Bar dataKey="count" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={48} />
+                    <Bar dataKey="count" fill="var(--primary)" radius={[4, 4, 0, 0]} maxBarSize={48} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

@@ -1,8 +1,11 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { JobApplication, ApplicationStatus, AuthUser } from "../types";
 import {
-  Filter,
+  LayoutGrid,
+  List,
   Briefcase,
+  ArrowUp,
+  ArrowDown,
   ArrowUpDown,
   ChevronDown,
   Download,
@@ -14,35 +17,13 @@ import {
 import { exportToCSV, exportToJSON } from "../utils/export";
 import { statusLabel } from "../utils/status";
 import ApplicationCard from "./applications/ApplicationCard";
+import { ListPagination, savedPageSize, TILE_BATCH, TileLoader } from "./applications/ApplicationPaging";
 import BulkActionBar from "./applications/BulkActionBar";
-
-type SortOption =
-  | "date-desc"
-  | "date-asc"
-  | "company-asc"
-  | "company-desc"
-  | "status";
-
-const SORT_OPTIONS: { value: SortOption; label: string }[] = [
-  { value: "date-desc", label: "Newest First" },
-  { value: "date-asc", label: "Oldest First" },
-  { value: "company-asc", label: "Company (A-Z)" },
-  { value: "company-desc", label: "Company (Z-A)" },
-  { value: "status", label: "Status" },
-];
-
-const STATUS_ORDER: ApplicationStatus[] = [
-  ApplicationStatus.OFFER,
-  ApplicationStatus.INTERVIEWING,
-  ApplicationStatus.CODING_CHALLENGE,
-  ApplicationStatus.APPLIED,
-  ApplicationStatus.INTERESTED,
-  ApplicationStatus.REJECTED,
-  ApplicationStatus.GHOSTED,
-];
+import { compareApplications, nextSort, savedSort, SORT_OPTIONS, SortColumn, SortOption } from "../utils/applicationSort";
 
 interface Props {
   applications: JobApplication[];
+  searchQuery: string;
   currentUser: AuthUser;
   onEdit: (job: JobApplication) => void;
   onDelete: (id: string) => void;
@@ -82,6 +63,7 @@ const SkeletonCard: React.FC = () => (
 
 const ApplicationsView: React.FC<Props> = ({
   applications,
+  searchQuery,
   currentUser,
   onEdit,
   onDelete,
@@ -91,11 +73,17 @@ const ApplicationsView: React.FC<Props> = ({
   deletingIds = new Set(),
   isLoading = false,
 }) => {
+  const [layout, setLayout] = useState(() => localStorage.getItem("applications_layout") === "cards" ? "cards" : "list");
+  const [wideScreen, setWideScreen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
+  const isList = wideScreen && layout === "list";
+  const [listPage, setListPage] = useState(1);
+  const [tilePage, setTilePage] = useState(1);
+  const page = isList ? listPage : tilePage;
+  const setPage = isList ? setListPage : setTilePage;
+  const [pageSize, setPageSize] = useState(savedPageSize);
+  const results = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState<ApplicationStatus | "All">("All");
-  const [sortBy, setSortBy] = useState<SortOption>(() => {
-    const saved = localStorage.getItem("applications_sort");
-    return (saved as SortOption) || "date-desc";
-  });
+  const [sortBy, setSortBy] = useState<SortOption>(() => savedSort(localStorage.getItem("applications_sort")));
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showMobileActions, setShowMobileActions] = useState(false);
@@ -105,14 +93,15 @@ const ApplicationsView: React.FC<Props> = ({
 
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 768px)");
-    const closeMobileControls = () => {
+    const handleResize = () => {
+      setWideScreen(desktop.matches);
       if (!desktop.matches) return;
       setSelectionMode(false);
       setShowMobileActions(false);
       setShowSortMenu(false);
     };
-    desktop.addEventListener("change", closeMobileControls);
-    return () => desktop.removeEventListener("change", closeMobileControls);
+    desktop.addEventListener("change", handleResize);
+    return () => desktop.removeEventListener("change", handleResize);
   }, []);
 
   // Persist sort preference
@@ -125,15 +114,6 @@ const ApplicationsView: React.FC<Props> = ({
     setSelectedIds(new Set());
   }, [filter]);
 
-  // Search and deletions must not leave hidden applications selected for a bulk action.
-  useEffect(() => {
-    const visible = new Set(applications.map(application => application.id));
-    setSelectedIds(previous => {
-      const next = new Set([...previous].filter(id => visible.has(id)));
-      return next.size === previous.size ? previous : next;
-    });
-  }, [applications]);
-
   const statusCounts = useMemo(() => applications.reduce<Partial<Record<ApplicationStatus, number>>>((counts, application) => {
     counts[application.status] = (counts[application.status] || 0) + 1;
     return counts;
@@ -141,44 +121,65 @@ const ApplicationsView: React.FC<Props> = ({
 
   // Filter and sort applications
   const sortedAndFiltered = useMemo(() => {
-    let result = applications.filter((app) =>
-      filter === "All" ? true : app.status === filter,
-    );
-
-    switch (sortBy) {
-      case "date-desc":
-        result.sort(
-          (a, b) =>
-            new Date(b.dateApplied).getTime() -
-            new Date(a.dateApplied).getTime(),
-        );
-        break;
-      case "date-asc":
-        result.sort(
-          (a, b) =>
-            new Date(a.dateApplied).getTime() -
-            new Date(b.dateApplied).getTime(),
-        );
-        break;
-      case "company-asc":
-        result.sort((a, b) => a.company.localeCompare(b.company));
-        break;
-      case "company-desc":
-        result.sort((a, b) => b.company.localeCompare(a.company));
-        break;
-      case "status":
-        result.sort(
-          (a, b) =>
-            STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status),
-        );
-        break;
-    }
-
-    return result;
+    return applications
+      .filter(app => filter === "All" || app.status === filter)
+      .sort(compareApplications(sortBy));
   }, [applications, filter, sortBy]);
+
+  // Keep explicit selections across pages, but never act on jobs outside the filter.
+  useEffect(() => {
+    setSelectedIds(previous => {
+      if (!previous.size) return previous;
+      const matches = new Set(sortedAndFiltered.map(job => job.id));
+      const next = new Set([...previous].filter(id => matches.has(id)));
+      return next.size === previous.size ? previous : next;
+    });
+  }, [sortedAndFiltered]);
+
+  // Both layouts use the complete ordered result set for exports and counts.
+  const total = sortedAndFiltered.length;
+  const size = isList ? pageSize : TILE_BATCH;
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(total / size)));
+  const displayed = sortedAndFiltered.slice(isList ? (currentPage - 1) * size : 0, currentPage * size);
+
+  const scrollToTop = () => results.current?.closest("main")?.scrollTo({ top: 0, behavior: "instant" });
+
+  useLayoutEffect(() => {
+    setListPage(1);
+    setTilePage(1);
+    scrollToTop();
+  }, [filter, searchQuery, sortBy, isList, pageSize]);
+
+  // A deletion or status change may remove the final page.
+  useLayoutEffect(() => {
+    if (page !== currentPage) {
+      setPage(previous => Math.min(previous, currentPage));
+      if (isList) scrollToTop();
+    }
+  }, [currentPage, page, isList, setPage]);
+
+  const showPage = (next: number) => {
+    setListPage(next);
+    results.current?.focus({ preventScroll: true });
+    scrollToTop();
+  };
 
   const currentSortLabel =
     SORT_OPTIONS.find((opt) => opt.value === sortBy)?.label || "Sort";
+
+  const sortHeading = (column: SortColumn, label: string) => {
+    const active = sortBy.startsWith(column + '-');
+    const Arrow = !active ? ArrowUpDown : sortBy.endsWith('-asc') ? ArrowUp : ArrowDown;
+    const next = nextSort(column, sortBy);
+    const hint = column === 'salary' ? 'Annual midpoint within each currency. ' : '';
+    return (
+      <button type="button" aria-label={'Sort by ' + label} aria-pressed={active}
+        title={hint + SORT_OPTIONS.find(option => option.value === next)?.label}
+        onClick={() => setSortBy(next)}>
+        {label} <Arrow aria-hidden size={14} />
+      </button>
+    );
+  };
 
   // Selection handlers
   const toggleSelection = (id: string) => {
@@ -193,12 +194,14 @@ const ApplicationsView: React.FC<Props> = ({
     });
   };
 
+  const selectedHere = displayed.filter(job => selectedIds.has(job.id)).length;
+  const isAllSelected = displayed.length > 0 && selectedHere === displayed.length;
+  const selectionLabel = (isAllSelected ? "Deselect " : "Select ") +
+    (total === displayed.length ? "all" : isList ? "this page" : "displayed applications");
   const toggleSelectAll = () => {
-    if (sortedAndFiltered.every(application => selectedIds.has(application.id))) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(sortedAndFiltered.map((app) => app.id)));
-    }
+    const next = new Set(selectedIds);
+    displayed.forEach(job => isAllSelected ? next.delete(job.id) : next.add(job.id));
+    setSelectedIds(next);
   };
 
   const clearSelection = () => {
@@ -227,9 +230,6 @@ const ApplicationsView: React.FC<Props> = ({
     }
   };
 
-  const isAllSelected =
-    sortedAndFiltered.length > 0 &&
-    sortedAndFiltered.every(application => selectedIds.has(application.id));
   const hasSelection = selectedIds.size > 0;
 
   const selectedNotMutable = applications.filter(
@@ -241,10 +241,15 @@ const ApplicationsView: React.FC<Props> = ({
       : undefined;
 
   return (
-    <div className={`space-y-3 md:space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500 ${hasSelection ? "pb-36 md:pb-0" : ""}`}>
+    <div className={`space-y-3 md:space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500 ${hasSelection ? "pb-36 md:pb-0" : ""}`}>
       {hasSelection && (
         <BulkActionBar
           selectedCount={selectedIds.size}
+          offscreenCount={selectedIds.size - selectedHere}
+          total={total}
+          onSelectAll={total > displayed.length && selectedIds.size < total
+            ? () => setSelectedIds(new Set(sortedAndFiltered.map(job => job.id)))
+            : undefined}
           isBulkOperating={isBulkOperating}
           blockedReason={bulkBlockedReason}
           onClear={clearSelection}
@@ -278,7 +283,7 @@ const ApplicationsView: React.FC<Props> = ({
               </button>
               {showSortMenu && <>
                 <button aria-label="Close sort options" tabIndex={-1} onClick={() => setShowSortMenu(false)} className="fixed inset-0 z-20 cursor-default" />
-                <div role="menu" aria-label="Sort applications" className="absolute right-0 top-full z-30 w-48 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-800 dark:bg-slate-950">
+                <div role="menu" aria-label="Sort applications" className="sort-options absolute right-0 top-full z-30 w-52 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-800 dark:bg-slate-950">
                   {SORT_OPTIONS.map(option => <button key={option.value} role="menuitemradio" aria-checked={sortBy === option.value} onClick={() => { setSortBy(option.value); setShowSortMenu(false); }}
                     className={`flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm ${sortBy === option.value ? "bg-emerald-50 font-semibold text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-400" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-900"}`}>
                     {option.label}
@@ -309,17 +314,17 @@ const ApplicationsView: React.FC<Props> = ({
         </div>
         {selectionMode && <button onClick={toggleSelectAll} aria-pressed={isAllSelected} className="flex min-h-11 items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
           {isAllSelected ? <CheckSquare size={19} /> : <Square size={19} />}
-          {isAllSelected ? "Deselect all" : "Select all"}
+          {selectionLabel}
         </button>}
       </div>
-      <div className="hidden md:flex flex-col xl:flex-row xl:items-center justify-between gap-4 bg-slate-50 dark:bg-slate-950 py-3 -mt-3">
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 sm:pb-0 no-scrollbar">
+      <div className="application-tools hidden md:flex flex-wrap items-center justify-between gap-3">
+        <div className="status-filters flex items-center gap-1 overflow-x-auto no-scrollbar">
           {/* Select All Checkbox */}
           {sortedAndFiltered.length > 0 && (
             <button
               onClick={toggleSelectAll}
               className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors mr-1"
-              title={isAllSelected ? "Deselect all" : "Select all"}
+              title={selectionLabel}
             >
               {isAllSelected ? (
                 <CheckSquare size={18} className="text-emerald-600" />
@@ -329,26 +334,30 @@ const ApplicationsView: React.FC<Props> = ({
             </button>
           )}
           <button
+            aria-pressed={filter === "All"}
             onClick={() => setFilter("All")}
             className={`px-4 py-1.5 rounded-full text-sm font-medium transition-all ${filter === "All" ? "bg-emerald-600 text-white" : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-emerald-300 dark:hover:border-emerald-700"}`}
           >
-            All
+            All <span className="ml-1">{applications.length}</span>
           </button>
           {Object.values(ApplicationStatus).map((s) => (
             <button
               key={s}
+              aria-label={s}
+              aria-pressed={filter === s}
               onClick={() => setFilter(s)}
               className={`px-4 py-1.5 rounded-full text-sm font-medium transition-all whitespace-nowrap ${filter === s ? "bg-emerald-600 text-white" : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-emerald-300 dark:hover:border-emerald-700"}`}
             >
-              {statusLabel(s)}
+              {statusLabel(s).charAt(0) + statusLabel(s).slice(1).toLowerCase()}
             </button>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Sort - Inline Display */}
-          <div className="relative flex items-center gap-2">
+          <div className="relative flex items-center gap-2" onKeyDown={e => { if (e.key === "Escape") setShowSortMenu(false); }}>
             <ArrowUpDown size={14} className="text-slate-400" />
             <button
+              aria-expanded={showSortMenu}
               onClick={() => setShowSortMenu(!showSortMenu)}
               className="text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors flex items-center gap-1 whitespace-nowrap"
             >
@@ -365,7 +374,7 @@ const ApplicationsView: React.FC<Props> = ({
                   className="fixed inset-0 z-10"
                   onClick={() => setShowSortMenu(false)}
                 />
-                <div className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 w-44 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-20 py-1 animate-in fade-in zoom-in-95 duration-150">
+                <div className="sort-options absolute left-0 top-full mt-2 w-52 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-20 py-1 animate-in fade-in zoom-in-95 duration-150">
                   {SORT_OPTIONS.map((option) => (
                     <button
                       key={option.value}
@@ -389,9 +398,17 @@ const ApplicationsView: React.FC<Props> = ({
 
           <div className="h-4 w-px bg-slate-200 dark:bg-slate-700" />
 
-          <div className="flex items-center gap-1 text-slate-500 dark:text-slate-400 text-sm">
-            <Filter size={14} />
-            <span>{sortedAndFiltered.length}</span>
+          <div className="layout-picker" role="group" aria-label="Application layout">
+            {(['list', 'cards'] as const).map(value => (
+              <button key={value} aria-label={value === 'list' ? 'List view' : 'Card view'} aria-pressed={layout === value}
+                title={value === 'list' ? 'List view' : 'Card view'}
+                onClick={() => {
+                  setLayout(value);
+                  localStorage.setItem('applications_layout', value);
+                }}>
+                {value === 'list' ? <List size={17} /> : <LayoutGrid size={16} />}
+              </button>
+            ))}
           </div>
 
           <div className="h-4 w-px bg-slate-200 dark:bg-slate-700" />
@@ -453,7 +470,22 @@ const ApplicationsView: React.FC<Props> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 md:gap-6" aria-label="Applications">
+      <div ref={results} tabIndex={-1} role="region" aria-label="Applications"
+        className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 md:gap-4 ${isList && !isLoading && total ? "job-list" : ""}`}>
+        {isList && !isLoading && total > 0 && (
+          <div className="list-heading hidden" role="group" aria-label="Sort applications by column">
+            <div className="position-heading">
+              {sortHeading('role', 'Position')}
+              <span aria-hidden="true">/</span>
+              {sortHeading('company', 'Company')}
+            </div>
+            {sortHeading('location', 'Location')}
+            {sortHeading('salary', 'Salary')}
+            {sortHeading('status', 'Status')}
+            {sortHeading('date', 'Applied')}
+            <span className="sr-only" role="status">{sortedAndFiltered.length} applications, sorted by {currentSortLabel}</span>
+          </div>
+        )}
         {isLoading ? (
           <>
             {[...Array(6)].map((_, i) => (
@@ -471,7 +503,7 @@ const ApplicationsView: React.FC<Props> = ({
             </p>
           </div>
         ) : (
-          sortedAndFiltered.map((job) => (
+          displayed.map((job) => (
             <ApplicationCard
               key={job.id}
               job={job}
@@ -486,6 +518,15 @@ const ApplicationsView: React.FC<Props> = ({
           ))
         )}
       </div>
+      {!isLoading && (isList ? (
+        <ListPagination page={currentPage} size={pageSize} total={total} onPageChange={showPage}
+          onSizeChange={size => {
+            localStorage.setItem("applications_page_size", String(size));
+            setPageSize(size);
+          }} />
+      ) : (
+        <TileLoader page={currentPage} total={total} onPageChange={setTilePage} />
+      ))}
     </div>
   );
 };
