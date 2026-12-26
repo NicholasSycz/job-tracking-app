@@ -3,14 +3,7 @@ import { X, Search, MessageSquarePlus } from 'lucide-react';
 import { AuthUser, TenantMember } from '../types';
 import { apiService } from '../services/apiService';
 import { useToast } from '../contexts/ToastContext';
-import { API_BASE_URL } from '../config';
-
-function getAvatarUrl(member: { email: string; avatarUrl: string | null }): string {
-  if (member.avatarUrl) {
-    return `${API_BASE_URL}${member.avatarUrl}`;
-  }
-  return `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(member.email)}`;
-}
+import { ChatAvatar } from './chat/ChatAvatar';
 
 interface Props {
   isOpen: boolean;
@@ -64,6 +57,8 @@ const NewConversationModal: React.FC<Props> = ({ isOpen, currentUser, onClose, o
 
   return (
     <div
+      role="dialog" aria-modal="true" aria-label="Start a conversation"
+      onKeyDown={event => { if (event.key === 'Escape') onClose(); }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 dark:bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-200"
       onClick={onClose}
     >
@@ -80,10 +75,11 @@ const NewConversationModal: React.FC<Props> = ({ isOpen, currentUser, onClose, o
               Start a conversation
             </h3>
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Pick someone from your tenant to message.
+              Choose someone in your workspace.
             </p>
           </div>
           <button
+            aria-label="Close"
             onClick={onClose}
             className="flex-shrink-0 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-900 text-slate-400 transition-colors"
           >
@@ -97,6 +93,7 @@ const NewConversationModal: React.FC<Props> = ({ isOpen, currentUser, onClose, o
             size={16}
           />
           <input
+            autoFocus aria-label="Search members"
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -125,11 +122,7 @@ const NewConversationModal: React.FC<Props> = ({ isOpen, currentUser, onClose, o
                     disabled={startingId !== null}
                     className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors text-left disabled:opacity-50"
                   >
-                    <img
-                      src={getAvatarUrl(m)}
-                      alt=""
-                      className="w-9 h-9 rounded-full bg-emerald-100 dark:bg-emerald-900/40 object-cover"
-                    />
+                    <ChatAvatar person={m} />
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-bold text-slate-800 dark:text-slate-200 truncate">
                         {m.name || m.email.split('@')[0]}

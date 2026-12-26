@@ -20,6 +20,8 @@ async function mockSessionApi(page: Page, delayFirstAccount = false) {
   const handle = async (route: Route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    // This fixture delays account data only. The Socket.IO handshake is a separate transport.
+    if (path.startsWith('/api/socket.io/')) return route.abort('connectionfailed');
     const authorization = request.headers().authorization;
     const body = request.postData() ? request.postDataJSON() : undefined;
     requests.push({ path, body, authorization });

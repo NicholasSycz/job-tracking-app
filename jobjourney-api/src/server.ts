@@ -19,6 +19,7 @@ import { errorHandler } from "./middleware/errorHandler";
 import { PORT, isOriginAllowed, validateConfig } from "./config";
 import { authLimiter, apiLimiter } from "./middleware/rateLimit";
 import { requestLogger } from "./middleware/logger";
+import { createChatServer } from "./services/chat";
 
 // Validate configuration on startup
 validateConfig();
@@ -58,9 +59,7 @@ app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 app.use("/auth", authLimiter, authRoutes);
 app.use("/api/notifications", apiLimiter, notificationRoutes);
 app.use("/api/email-reports", apiLimiter, emailReportRoutes);
-app.use("/api", apiLimiter, applicationRoutes);
-app.use("/api", apiLimiter, messagesRoutes);
-app.use("/api", apiLimiter, membersRoutes);
+app.use("/api", apiLimiter, applicationRoutes, messagesRoutes, membersRoutes);
 app.use("/api/settings", apiLimiter, settingsRoutes);
 app.use("/api/goals", apiLimiter, goalsRoutes);
 app.use("/api", apiLimiter, eventsRoutes);
@@ -69,7 +68,7 @@ app.use("/api", apiLimiter, archiveRoutes);
 // Global error handler - must be last
 app.use(errorHandler);
 
-const server = app.listen(PORT, () => {
+const server = createChatServer(app).listen(PORT, () => {
   console.log(`API running on http://localhost:${PORT}`);
 });
 const stopNotifications = startNotificationWorker();

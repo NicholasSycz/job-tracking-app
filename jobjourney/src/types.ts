@@ -198,5 +198,7 @@ export interface Conversation {
   otherParticipants: ConversationParticipantSummary[];
   lastMessage: Message | null;
   lastMessageAt: string | null;
+  lastReadAt: string | null;
+  otherLastReadAt: string | null;
   unreadCount: number;
 }

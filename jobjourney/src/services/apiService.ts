@@ -366,8 +366,9 @@ export const apiService = {
     });
   },
 
-  async fetchMessages(conversationId: string): Promise<Message[]> {
-    return request(tenantUrl(`/conversations/${conversationId}/messages`), {
+  async fetchMessages(conversationId: string, before?: string): Promise<Message[]> {
+    const query = before ? '?before=' + encodeURIComponent(before) : '';
+    return request(tenantUrl(`/conversations/${conversationId}/messages` + query), {
       fallback: "Failed to fetch messages",
     });
   },
@@ -380,9 +381,10 @@ export const apiService = {
     });
   },
 
-  async markConversationRead(conversationId: string): Promise<void> {
+  async markConversationRead(conversationId: string, messageId: string): Promise<void> {
     await request<void>(tenantUrl(`/conversations/${conversationId}/read`), {
       method: "POST",
+      body: { messageId },
       fallback: "Failed to mark conversation as read",
     });
   },

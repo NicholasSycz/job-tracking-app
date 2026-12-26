@@ -21,7 +21,7 @@ import { useApplications } from "./hooks/useApplications";
 import { useGoals } from "./hooks/useGoals";
 import { useSettings } from "./hooks/useSettings";
 import { useCalendarEvents } from "./hooks/useCalendarEvents";
-import { useUnreadCount } from "./hooks/useUnreadCount";
+import { useChat } from "./hooks/useChat";
 
 const AnalyticsView = React.lazy(() => import("./components/AnalyticsView"));
 
@@ -72,7 +72,7 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
   const [currentView, setCurrentView] = useState<ViewType>(() => {
     const view = new URLSearchParams(window.location.search).get("view");
     // Links from push notifications and the daily email open these views directly.
-    return view === "applications" || view === "calendar" || view === "settings" ? view : "dashboard";
+    return view === "applications" || view === "calendar" || view === "settings" || view === "messages" ? view : "dashboard";
   });
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingJob, setEditingJob] = useState<JobApplication | undefined>();
@@ -90,7 +90,7 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
   }, []);
 
   const search = (value: string) => {
-    if (value && currentView !== "analytics" && currentView !== "applications") {
+    if (value && currentView !== "analytics" && currentView !== "applications" && currentView !== "messages") {
       navigate("applications");
     }
     setSearchQuery(value);
@@ -146,7 +146,8 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
     onAuthenticated: loadData,
   });
 
-  const { unreadCount, refresh: refreshUnreadCount } = useUnreadCount(user);
+  const chat = useChat(user);
+  const { unreadCount } = chat;
 
   const filteredApplications = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -275,7 +276,7 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
                 />
               )}
               {currentView === "messages" && (
-                <MessagesView currentUser={user} onUnreadChange={refreshUnreadCount} />
+                <MessagesView currentUser={user} chat={chat} search={searchQuery} />
               )}
               {currentView === "settings" && (
                 <SettingsView

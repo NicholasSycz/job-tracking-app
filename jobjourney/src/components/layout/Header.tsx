@@ -45,7 +45,9 @@ const Header: React.FC<Props> = ({ name, currentView, searchQuery, onSearchChang
         </div>
         <div className="job-search">
           <Search size={18} />
-          <input ref={input} type="text" placeholder="Search..." aria-label="Search applications"
+          <input ref={input} type="text"
+            placeholder={currentView === 'messages' ? 'Search conversations…' : 'Search...'}
+            aria-label={currentView === 'messages' ? 'Search conversations' : 'Search applications'}
             value={searchQuery} onChange={e => onSearchChange(e.target.value)}
             onKeyDown={e => { if (e.key === 'Escape') { onSearchChange(''); input.current?.blur(); } }} />
           {searchQuery

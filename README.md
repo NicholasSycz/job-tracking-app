@@ -229,8 +229,39 @@ npm start
 - Search and filter applications
 - Dark/light theme
 - Multi-tenant architecture
+- Live one-to-one messages with typing, presence, read receipts and searchable conversations
 - Rate limiting for API protection
 - Opt-in daily email report: applications, rejections and pace for the day before
+
+## Live chat on a self-hosted server
+
+Install the locked dependencies in both apps and deploy the API and frontend together.
+Socket.IO shares the API's port at `/api/socket.io/`. Set `VITE_API_BASE_URL` to the API
+origin when building the frontend and include the frontend origin in `CORS_ORIGINS`.
+One Node.js process handles all connections. No separate chat service or database
+migration is required.
+
+The example Caddyfile already forwards this path. If you use Nginx, add a location
+inside the existing HTTPS server alongside the usual `/api/` location. Keep the
+original request path and adjust the upstream port if needed.
+
+```nginx
+location /api/socket.io/ {
+    proxy_pass http://127.0.0.1:4000;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_read_timeout 75s;
+    proxy_buffering off;
+}
+```
+
+Socket.IO can also use HTTP long polling. If the live connection is unavailable,
+the inbox periodically refreshes from the API while the tab is visible.
+Messages are stored in PostgreSQL. Typing and online status are temporary.
+Online status is shared within the workspace. Messages and read receipts go only
+to conversation participants.
 
 ## Web push notifications on a self-hosted server
 
