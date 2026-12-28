@@ -70,11 +70,12 @@ export function formatAmount(amount: number, currency: string, compact = false):
 
 /** "¥9M – ¥12M / yr", or null when the job has no structured salary. */
 export function formatSalary(job: Pick<JobApplication, 'salaryMin' | 'salaryMax' | 'salaryCurrency' | 'salaryPeriod'>, compact = true): string | null {
-  if (job.salaryMin == null || !job.salaryCurrency) return null;
-  const period = SALARY_PERIODS.find((p) => p.value === (job.salaryPeriod ?? 'YEARLY'))!;
-  const min = formatAmount(job.salaryMin, job.salaryCurrency, compact);
-  const range = job.salaryMax != null ? `${min} – ${formatAmount(job.salaryMax, job.salaryCurrency, compact)}` : min;
-  return `${range} / ${period.short}`;
+  if (job.salaryMin == null && job.salaryMax == null) return null;
+  const period = SALARY_PERIODS.find(p => p.value === job.salaryPeriod);
+  const amount = (n: number) => job.salaryCurrency ? formatAmount(n, job.salaryCurrency, compact) : n.toLocaleString();
+  const range = job.salaryMin == null ? `Up to ${amount(job.salaryMax!)}`
+    : job.salaryMax != null ? `${amount(job.salaryMin)} – ${amount(job.salaryMax)}` : amount(job.salaryMin);
+  return period ? `${range} / ${period.short}` : range;
 }
 
 export function annualize(amount: number, period: SalaryPeriod = 'YEARLY'): number {
@@ -85,7 +86,7 @@ export function annualize(amount: number, period: SalaryPeriod = 'YEARLY'): numb
 
 /** Midpoint of the range (or the single amount), as a yearly figure. */
 export function annualMidpoint(job: JobApplication): number | null {
-  if (job.salaryMin == null) return null;
+  if (job.salaryMin == null || !job.salaryPeriod) return null;
   const mid = job.salaryMax != null ? (job.salaryMin + job.salaryMax) / 2 : job.salaryMin;
   return annualize(mid, job.salaryPeriod);
 }

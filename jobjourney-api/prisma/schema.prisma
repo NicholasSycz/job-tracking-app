@@ -127,8 +127,73 @@ model TenantUser {
   assistant Assistant?
   inboxAccounts InboxAccount[]
   inboxSuggestions InboxSuggestion[]
+  integrationKeys IntegrationKey[]
+  opportunityBatches OpportunityBatch[]
+  integrationEvents IntegrationEvent[]
+  research OpportunityResearch[]
 
   @@unique([tenantId, userId])
+}
+
+model IntegrationKey {
+  id           String @id @default(uuid())
+  membershipId String
+  membership   TenantUser @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  name         String
+  digest       String @unique
+  canPropose   Boolean @default(false)
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+  lastUsedAt   DateTime?
+  revokedAt    DateTime?
+  batches      OpportunityBatch[]
+  events       IntegrationEvent[]
+
+  @@index([membershipId])
+}
+
+// Immutable candidate list. Only an authenticated member can finalize a batch.
+model OpportunityBatch {
+  id           String @id @default(uuid())
+  membershipId String
+  membership   TenantUser @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  keyId        String?
+  key          IntegrationKey? @relation(fields: [keyId], references: [id], onDelete: Cascade)
+  requestKey   String
+  fingerprint  String
+  items        Json
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+  decidedAt    DateTime?
+
+  @@unique([membershipId, requestKey])
+  @@index([membershipId, decidedAt, createdAt])
+}
+
+// Personal assessments never enter shared job notes or workspace notifications.
+model OpportunityResearch {
+  jobId        String @id
+  job          Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  membershipId String
+  membership   TenantUser @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  details      Json
+
+  @@index([membershipId])
+}
+
+model IntegrationEvent {
+  id           String @id @default(uuid())
+  membershipId String
+  membership   TenantUser @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  keyId        String?
+  key          IntegrationKey? @relation(fields: [keyId], references: [id], onDelete: Cascade)
+  requestId    String
+  operation    String
+  result       String
+  jobId        String?
+  createdAt    DateTime @default(now())
+
+  @@index([membershipId, createdAt])
 }
 
 // Mailboxes and review history are private to one person in one workspace.
@@ -288,6 +353,7 @@ model Job {
   calendarEvents  CalendarEvent[]
   activities      JobActivity[]
   stageAudits     JobStageAudit[]
+  research        OpportunityResearch?
 
   @@index([tenantId])
   @@index([createdByUserId])

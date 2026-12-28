@@ -92,6 +92,12 @@ GOOGLE_CALLBACK_URL=http://localhost:4000/auth/google/callback
 | `CORS_ORIGINS` | No | `http://localhost:3000` | Allowed CORS origins (comma-separated) |
 | `FRONTEND_URL` | No | `http://localhost:3000` | Frontend URL for redirects |
 
+For production, set `NODE_ENV=production`, supply a unique random `JWT_SECRET` and use HTTPS. Configure SMTP to deliver password resets. Only development mode prints a reset link when SMTP is missing.
+
+Optional Google sign-in requires the frontend and API on the same site. Use the same hostname for both during local development, even if the ports differ. Register the API's exact `GOOGLE_CALLBACK_URL` with Google and include the origin of `FRONTEND_URL` in `CORS_ORIGINS`.
+
+The API verifies the browser's OAuth state and uses PKCE. A successful callback sets a one-use, HTTP-only cookie and redirects to `?google=complete`. The frontend exchanges it for a dashboard session within 60 seconds. Keep the callback and exchange on the same API process. If the process restarts during sign-in, start sign-in again. Deploy the API and frontend together. Links containing a session token no longer sign users in.
+
 ### Frontend
 
 Create a `.env.local` file in the `jobjourney/` directory:
@@ -187,6 +193,12 @@ If OpenAI reports that the organization has run out of credits, check [API billi
 - **Career chat** offers résumé feedback, interview practice and career suggestions. When you send, the provider receives your question, up to five prior exchanges, any pasted résumé and the selected job's title, company, location and description. Remove sensitive details first. JobJourney keeps the conversation in tab memory and does not send it or the résumé in job searches. The provider's own data policies apply.
 - To pause searches, turn off **Automatic search** and save. Use the provider menu to replace the key or disconnect. Replacing a key pauses the schedule. Disconnecting removes the saved key and plan while keeping jobs already added.
 
+## Local AI integrations
+
+Connect a compatible local MCP client under **Settings → Integrations**. A scoped credential can read your own current and archived jobs and optionally propose new opportunities. Review the proposals in JobJourney before saving selected jobs as **Interested**. The same review flow accepts JSON when no MCP client is available.
+
+See [local assistant setup, privacy, tools, testing and LAN deployment](jobjourney-mcp/README.md).
+
 ## Smart Inbox
 
 Open **Smart Inbox** on desktop or **More → Smart Inbox** on mobile. Choose **Paste email** for a single message, or connect a mailbox to check for job updates while the API is running. The paste option works without a provider account, OAuth credentials or an AI subscription.
@@ -278,8 +290,10 @@ npm start
 |--------|----------|-------------|
 | POST | `/auth/signup` | Register a new user |
 | POST | `/auth/login` | Log in |
-| POST | `/auth/password-reset` | Request password reset |
+| POST | `/auth/forgot-password` | Request password reset |
+| POST | `/auth/reset-password` | Set a password using a reset token |
 | GET | `/auth/google` | Google OAuth login |
+| POST | `/auth/google/session` | Redeem a completed Google sign-in |
 | GET | `/auth/ping` | Health check |
 | GET | `/api/applications` | List job applications |
 | POST | `/api/applications` | Create application |

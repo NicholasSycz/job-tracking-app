@@ -62,7 +62,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
       timestamp: new Date().toISOString(),
       requestId,
       method: req.method,
-      path: req.originalUrl || req.url,
+      path: (req.originalUrl || req.url).split("?")[0],
       statusCode: res.statusCode,
       duration,
       userId: authReq.userId,

@@ -4,8 +4,8 @@ import { prisma } from "../../db";
 import { AppError, ConflictError, ValidationError } from "../../utils/errors";
 import { localDateTime } from "../../utils/timeZone";
 import { parseSalaryText } from "../../utils/salary";
-import { dispatchApplicationNotifications, queueApplicationNotification } from "../applicationNotifications";
-import { recordJobActivity } from "../jobActivity";
+import { dispatchApplicationNotifications } from "../applicationNotifications";
+import { lockImports, recordImported, saveInterested } from "../opportunities";
 import { canonicalLink, Listing, searchJobs } from "./provider";
 
 const membership = { select: { tenantId: true, userId: true, user: { select: { isActive: true } } } } as const;
@@ -26,9 +26,9 @@ function identity(job: { company: string; role: string; location: string | null 
 }
 
 async function saveJobs(tx: Prisma.TransactionClient, s: Search, listings: Listing[], date: string) {
-  const { tenantId, userId } = s.membership;
+  const { tenantId } = s.membership;
   // Serialize imports from different schedulers sharing this workspace.
-  await tx.$queryRaw`SELECT "id" FROM "Tenant" WHERE "id" = ${tenantId} FOR UPDATE`;
+  await lockImports(tx, tenantId);
   const existing = await tx.job.findMany({
     where: { tenantId }, select: { company: true, role: true, location: true, link: true },
   });
@@ -45,26 +45,15 @@ async function saveJobs(tx: Prisma.TransactionClient, s: Search, listings: Listi
       continue;
     }
     const { company, role, location, salary, link, description } = job;
-    const created = await tx.job.create({
-      data: {
-        tenantId, createdByUserId: userId, company, role, location: location || null,
-        link, description, salary: salary || null, ...parseSalaryText(salary),
-        source: "ai_assistant", status: "INTERESTED", dateApplied: new Date(date + "T00:00:00Z"),
-        stageAudits: { create: { tenantId, userId, status: "INTERESTED" } },
-        statusHistory: { create: { status: "INTERESTED", changedByUserId: userId, changedAt: new Date(), notes: "Found by JobJourney Assistant" } },
-      },
-    });
+    const created = await saveInterested(tx, s.membership, {
+      company, role, location: location || null, link, description, salary: salary || null,
+      ...parseSalaryText(salary), source: "ai_assistant",
+    }, date, "Found by JobJourney Assistant");
     links.add(normalized);
     matches.add(key);
     added.push({ id: created.id, company, role, location, link });
   }
-  await recordJobActivity(tx, added.map(job => ({
-    tenantId, jobId: job.id, userId, type: "ADDED", toStatus: "INTERESTED",
-  })));
-  if (added.length) {
-    await queueApplicationNotification(tx, tenantId, userId, "JOB_ADDED", "Assistant found new jobs",
-      added.length === 1 ? added[0].role + " at " + added[0].company : added.length + " new jobs in Interested");
-  }
+  await recordImported(tx, s.membership, added);
   return { added, skipped };
 }
 

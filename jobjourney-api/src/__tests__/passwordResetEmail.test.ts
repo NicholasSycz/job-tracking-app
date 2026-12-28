@@ -1,5 +1,6 @@
 import request from "supertest";
 import app from "../app";
+import * as config from "../config";
 import { prisma } from "../db";
 
 jest.mock("nodemailer", () => {
@@ -63,15 +64,24 @@ it("still responds when the email fails to send", async () => {
   expect(sendMail).toHaveBeenCalledTimes(1);
 });
 
-it("prints the link instead when email isn't configured", async () => {
+it.each(["development", "production"])("limits the no-email reset link fallback in %s", async environment => {
+  const development = environment === "development";
+  jest.replaceProperty(config, "isDevelopment", development);
+  jest.replaceProperty(config, "isProduction", !development);
   delete process.env.SMTP_HOST;
-  await signup("local@example.com");
-  const res = await request(app).post("/auth/forgot-password").send({ email: "local@example.com" });
-  await flush();
-  expect(res.status).toBe(200);
-  expect(sendMail).not.toHaveBeenCalled();
-  const { token } = await prisma.passwordResetToken.findFirstOrThrow({ where: { user: { email: "local@example.com" } } });
-  expect((console.log as jest.Mock).mock.calls.flat().join(" ")).toContain(`/reset-password?token=${token}`);
+  try {
+    await signup("local@example.com");
+    const res = await request(app).post("/auth/forgot-password").send({ email: "local@example.com" });
+    await flush();
+    expect(res.status).toBe(200);
+    expect(sendMail).not.toHaveBeenCalled();
+    const { token } = await prisma.passwordResetToken.findFirstOrThrow({ where: { user: { email: "local@example.com" } } });
+    const output = (console.log as jest.Mock).mock.calls.flat().join(" ");
+    if (development) expect(output).toContain(`/reset-password?token=${token}`);
+    else expect(output).not.toContain(token);
+  } finally {
+    jest.restoreAllMocks();
+  }
 });
 
 it("escapes the account name in the email", async () => {

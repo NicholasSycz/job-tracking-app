@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { UserRound, BriefcaseBusiness, SlidersHorizontal, Bell, ShieldCheck } from 'lucide-react';
+import { UserRound, BriefcaseBusiness, SlidersHorizontal, Bell, ShieldCheck, Plug } from 'lucide-react';
 
 import { AuthUser, MonthlyGoal, UserSettings } from '../types';
 import MembersSettings from './MembersSettings';
@@ -13,6 +13,7 @@ import DailyReportSection from './settings/DailyReportSection';
 import SecuritySection from './settings/SecuritySection';
 import DangerZoneSection from './settings/DangerZoneSection';
 import ArchivesSection from './settings/ArchivesSection';
+const IntegrationsSection = React.lazy(() => import('./settings/IntegrationsSection'));
 
 interface Props {
   user: AuthUser;
@@ -83,6 +84,10 @@ const SettingsView: React.FC<Props> = ({
       <NotificationsSection userId={user.id} />
       <DailyReportSection />
     </> },
+    { id: 'integrations', icon: Plug, label: 'Integrations', content:
+      <React.Suspense fallback={<p>Loading integrations…</p>}>
+        <IntegrationsSection onRefresh={onArchiveChange} />
+      </React.Suspense> },
     { id: 'security', icon: ShieldCheck, label: 'Security', content: <>
       <SecuritySection />
       <DangerZoneSection />

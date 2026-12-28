@@ -4,6 +4,7 @@ import cors from "cors";
 import path from "path";
 
 import authRoutes from "./routes/auth";
+import integrationRoutes from "./routes/integrations";
 import inboxRoutes, { inboxBody } from "./routes/inbox";
 import { startInboxWorker } from "./services/inbox/sync";
 import applicationRoutes, { importBody } from "./routes/applications";
@@ -54,6 +55,7 @@ app.use(
   })
 );
 
+app.use("/api", integrationRoutes);
 app.use("/api/tenants/:tenantId/assistant", assistantBody);
 app.use("/api/tenants/:tenantId/inbox", inboxBody);
 app.post("/api/tenants/:tenantId/applications/bulk", ...importBody);
@@ -63,7 +65,11 @@ app.use(express.json());
 app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 
 // Apply rate limiters
-app.use("/auth", authLimiter, authRoutes);
+// Session restoration and configuration checks aren't login attempts.
+app.use("/auth", (req, res, next) => {
+  const read = req.method === "GET" && ["/me", "/google/status"].includes(req.path);
+  return (read ? apiLimiter : authLimiter)(req, res, next);
+}, authRoutes);
 app.use("/api/notifications", apiLimiter, notificationRoutes);
 app.use("/api/email-reports", apiLimiter, emailReportRoutes);
 app.use("/api", apiLimiter, inboxRoutes, assistantRoutes, applicationRoutes, messagesRoutes, membersRoutes);

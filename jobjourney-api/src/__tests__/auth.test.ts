@@ -1,8 +1,17 @@
 import request from "supertest";
 import app from "../app";
 import { prisma } from "../db";
+import jwt from "jsonwebtoken";
+import { JWT_SECRET } from "../config";
 
 describe("Auth Routes", () => {
+  it("rejects a session missing its user or expiry before dispatch", async () => {
+    const sessions = [jwt.sign({ userId: "test-member" }, JWT_SECRET), jwt.sign({}, JWT_SECRET, { expiresIn: "1m" })];
+    for (const session of sessions) {
+      await request(app).get("/auth/me").set("Authorization", "Bearer " + session).expect(401);
+    }
+  });
+
   describe("POST /auth/signup", () => {
     it("should create a new user and return token", async () => {
       const res = await request(app)
@@ -319,6 +328,7 @@ describe("Auth Routes", () => {
         where: { user: { email: "forgot@example.com" } },
       });
       expect(token).not.toBeNull();
+      expect(console.log).not.toHaveBeenCalledWith(expect.stringContaining(token!.token));
     });
 
     it("should return same response for non-existent email (prevent enumeration)", async () => {

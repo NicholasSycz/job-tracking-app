@@ -82,7 +82,7 @@ const DailyReportSection: React.FC = () => {
         {settings && (
           <>
             <div className="flex items-center justify-between gap-4">
-              <div>
+              <div className="min-w-0 break-words">
                 <p className="font-medium text-slate-800 dark:text-slate-200">Email me a daily report</p>
                 <p className="text-sm text-slate-500 dark:text-slate-400">
                   Sent to {settings.email}. Covers your workspaces' current job search, and skips days with nothing applied to or moved.
