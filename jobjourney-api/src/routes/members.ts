@@ -10,6 +10,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../utils/errors";
 import { validate, schemas } from "../middleware/validate";
 import { fileLogger } from "../utils/fileLogger";
 import { FRONTEND_URL } from "../config";
+import { disconnectMember } from "../services/chat";
 
 const router = Router();
 
@@ -240,6 +241,7 @@ router.delete(
     await prisma.tenantUser.delete({
       where: { tenantId_userId: { tenantId, userId: targetUserId } },
     });
+    disconnectMember(req.app, tenantId, targetUserId);
 
     fileLogger.event("Member removed", {
       actorUserId: req.userId,

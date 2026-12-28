@@ -67,16 +67,17 @@ const EventModal: React.FC<Props> = ({ isOpen, onClose, onSave, onDelete, editin
       ).slice(0, 6)
     : [];
 
+  const invalidRange = !!startAt && !!endAt && Date.parse(endAt) <= Date.parse(startAt);
   const handleSave = async () => {
-    if (!title.trim() || !startAt) return;
+    if (!title.trim() || !startAt || invalidRange || isSaving || isDeleting) return;
     try {
       await onSave({
         title: title.trim(),
-        description: description.trim() || undefined,
+        description: description.trim(),
         startAt: new Date(startAt).toISOString(),
-        endAt: endAt ? new Date(endAt).toISOString() : undefined,
+        endAt: endAt ? new Date(endAt).toISOString() : '',
         type,
-        jobId: jobId || undefined,
+        jobId,
       });
       onClose();
     } catch {
@@ -90,6 +91,8 @@ const EventModal: React.FC<Props> = ({ isOpen, onClose, onSave, onDelete, editin
     try {
       await onDelete();
       onClose();
+    } catch {
+      // The calendar hook shows the error. Keep the event open for retry.
     } finally {
       setIsDeleting(false);
     }
@@ -149,6 +152,7 @@ const EventModal: React.FC<Props> = ({ isOpen, onClose, onSave, onDelete, editin
                 <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-600" size={15} />
                 <input
                   type="datetime-local"
+                  aria-label="Start time"
                   value={startAt}
                   onChange={e => setStartAt(e.target.value)}
                   className="w-full pl-9 pr-3 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 rounded-xl outline-none text-slate-800 dark:text-slate-200 text-sm"
@@ -161,6 +165,8 @@ const EventModal: React.FC<Props> = ({ isOpen, onClose, onSave, onDelete, editin
                 <Clock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-600" size={15} />
                 <input
                   type="datetime-local"
+                  aria-label="End time"
+                  aria-invalid={invalidRange}
                   value={endAt}
                   onChange={e => setEndAt(e.target.value)}
                   min={startAt}
@@ -169,6 +175,8 @@ const EventModal: React.FC<Props> = ({ isOpen, onClose, onSave, onDelete, editin
               </div>
             </div>
           </div>
+
+          {invalidRange && <p role="alert" className="text-sm text-rose-600">End time must be after start time.</p>}
 
           {/* Notes */}
           <div className="space-y-2">
@@ -193,7 +201,7 @@ const EventModal: React.FC<Props> = ({ isOpen, onClose, onSave, onDelete, editin
               <input
                 type="text"
                 value={jobSearch}
-                onChange={e => { setJobSearch(e.target.value); if (!e.target.value) setJobId(''); }}
+                onChange={e => { setJobSearch(e.target.value); setJobId(''); }}
                 placeholder="Search company or role..."
                 className="w-full pl-9 pr-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 rounded-xl outline-none text-slate-800 dark:text-slate-200 text-sm"
               />
@@ -246,7 +254,7 @@ const EventModal: React.FC<Props> = ({ isOpen, onClose, onSave, onDelete, editin
           </button>
           <button
             onClick={handleSave}
-            disabled={!title.trim() || !startAt || isSaving || isDeleting}
+            disabled={!title.trim() || !startAt || invalidRange || isSaving || isDeleting}
             className="flex-1 flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white py-3 rounded-2xl font-bold transition-all disabled:opacity-50 shadow-lg shadow-emerald-200 dark:shadow-none"
           >
             {isSaving ? <Loader2 size={20} className="animate-spin" /> : <Save size={20} />}

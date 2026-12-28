@@ -14,6 +14,38 @@ describe("Bulk Operations", () => {
   });
 
   describe("POST /api/tenants/:tenantId/applications/bulk (import)", () => {
+    it("round-trips interview rounds, first stage dates, pay and recruiter details", async () => {
+      const row = {
+        company: "Acme", role: "Engineer", status: "REJECTED", recruitingService: "Example Agency",
+        salaryMin: 402000, salaryMax: 503000, salaryCurrency: "JPY", salaryPeriod: "MONTHLY",
+        interviews: [{ id: "round-1", type: "coding_challenge", scheduledAt: "2025-01-12T10:00:00.000Z",
+          outcome: "PASSED", notes: "Pair exercise" }],
+        stagesReached: { INTERVIEWING: "2025-01-13T11:00:00.000Z", REJECTED: "2025-01-17T13:00:00.000Z" },
+      };
+      const result = await request(app).post(`/api/tenants/${tenantId}/applications/bulk`)
+        .set("Authorization", `Bearer ${token}`).send({ applications: [row] }).expect(201);
+      expect(result.body.applications[0]).toMatchObject({ ...row, interviewOutcome: "PASSED", interviewNotes: "Pair exercise" });
+    });
+
+    it("rejects malformed rows and dates without importing a partial batch", async () => {
+      const uri = `/api/tenants/${tenantId}/applications`;
+      const valid = { company: "Acme", role: "Engineer" };
+      for (const invalid of [null, { ...valid, dateApplied: "2025-02-30" }, { ...valid, interviews: [{ scheduledAt: "invalid" }] },
+        { ...valid, stagesReached: { INTERVIEWING: "bad-date" } }, { ...valid, reminderEnabled: "false" }]) {
+        await request(app).post(uri + "/bulk").set("Authorization", `Bearer ${token}`)
+          .send({ applications: [valid, invalid] }).expect(400);
+      }
+      await request(app).get(uri).set("Authorization", `Bearer ${token}`).expect(200, []);
+    });
+
+    it("accepts a normal JSON export over 100 KB", async () => {
+      const applications = Array.from({ length: 15 }, (_, i) => ({
+        company: "Co " + i, role: "Dev", description: "x".repeat(8500),
+      }));
+      await request(app).post(`/api/tenants/${tenantId}/applications/bulk`)
+        .set("Authorization", `Bearer ${token}`).send({ applications }).expect(201);
+    });
+
     it("imports a single application", async () => {
       const res = await request(app)
         .post(`/api/tenants/${tenantId}/applications/bulk`)
@@ -177,6 +209,15 @@ describe("Bulk Operations", () => {
           ],
         });
       appIds = res.body.applications.map((a: { id: string }) => a.id);
+    });
+
+    it("leaves unchanged jobs out of update counts and status history", async () => {
+      const uri = `/api/tenants/${tenantId}/applications`;
+      const result = await request(app).patch(uri + "/bulk").set("Authorization", `Bearer ${token}`)
+        .send({ ids: appIds, status: "APPLIED" }).expect(200);
+      expect(result.body.updated).toBe(0);
+      const history = await request(app).get(uri + "/" + appIds[0] + "/history").set("Authorization", `Bearer ${token}`);
+      expect(history.body).toHaveLength(1);
     });
 
     it("updates all specified applications to new status", async () => {

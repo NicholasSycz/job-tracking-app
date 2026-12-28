@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { TenantRole } from "@prisma/client";
+import { Prisma, TenantRole } from "@prisma/client";
 import { prisma } from "../db";
 import { requireAuth } from "../middleware/auth";
 import { requireTenantMember } from "../middleware/tenantAuth";
@@ -8,6 +8,7 @@ import { asyncHandler } from "../middleware/errorHandler";
 import { ForbiddenError, NotFoundError, ValidationError } from "../utils/errors";
 import { validate, schemas } from "../middleware/validate";
 import { fileLogger } from "../utils/fileLogger";
+import { participants } from "../services/chat";
 
 const router = Router();
 
@@ -26,6 +27,18 @@ async function verifyParticipant(conversationId: string, userId: string, tenantI
     throw new ForbiddenError("Not a participant in this conversation");
   }
   return { conversation, me };
+}
+
+// Participant rows outlive workspace membership. Lock the active pair in a
+// consistent order so simultaneous starts and removals cannot race a send.
+async function lockMembers(tx: Prisma.TransactionClient, tenantId: string, ids: string[]) {
+  const members = await tx.$queryRaw<{ id: string }[]>`
+    SELECT m."id" FROM "TenantUser" m
+    JOIN "User" u ON u."id" = m."userId" AND u."isActive"
+    WHERE m."tenantId" = ${tenantId} AND m."userId" IN (${Prisma.join(ids)})
+    ORDER BY m."id" FOR UPDATE OF m
+  `;
+  if (members.length !== ids.length) throw new ForbiddenError("A participant is no longer in this workspace.");
 }
 
 function toMessageResponse(m: {
@@ -67,7 +80,7 @@ router.get("/tenants/:tenantId/conversations", requireTenantMember, asyncHandler
             },
           },
           messages: {
-            orderBy: { createdAt: "desc" },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             take: 1,
           },
         },
@@ -101,6 +114,8 @@ router.get("/tenants/:tenantId/conversations", requireTenantMember, asyncHandler
         id: p.conversation.id,
         tenantId: p.conversation.tenantId,
         otherParticipants,
+        lastReadAt: p.lastReadAt?.toISOString() ?? null,
+        otherLastReadAt: p.conversation.participants.find(other => other.userId !== userId)?.lastReadAt?.toISOString() ?? null,
         lastMessage: lastMessage
           ? toMessageResponse(lastMessage)
           : null,
@@ -132,85 +147,42 @@ router.post(
     if (recipientUserId === userId) {
       throw new ValidationError("Cannot start a conversation with yourself");
     }
-    // Recipient must also belong to the same tenant.
-    const recipientMembership = await prisma.tenantUser.findUnique({
-      where: { tenantId_userId: { tenantId, userId: recipientUserId } },
-    });
-    if (!recipientMembership) {
-      throw new ValidationError("Recipient is not a member of this tenant");
-    }
-
-    // Find existing 1:1 conversation between the two users in this tenant.
-    const mine = await prisma.conversationParticipant.findMany({
-      where: {
-        userId,
-        conversation: { tenantId },
-      },
-      select: { conversationId: true },
-    });
-    const mineIds = mine.map((p) => p.conversationId);
-
-    let existing: { id: string } | null = null;
-    if (mineIds.length > 0) {
-      const candidate = await prisma.conversation.findFirst({
+    const { conversation, existing } = await prisma.$transaction(async tx => {
+      await lockMembers(tx, tenantId, [userId, recipientUserId]);
+      const include = {
+        participants: { include: { user: { select: { id: true, email: true, name: true, avatarUrl: true } } } },
+      } as const;
+      const found = await tx.conversation.findFirst({
         where: {
-          id: { in: mineIds },
-          participants: {
-            some: { userId: recipientUserId },
-          },
-        },
-        include: { participants: true },
-      });
-      if (candidate && candidate.participants.length === 2) {
-        existing = { id: candidate.id };
-      }
-    }
-
-    let conversationId: string;
-    if (existing) {
-      conversationId = existing.id;
-    } else {
-      const created = await prisma.conversation.create({
-        data: {
           tenantId,
-          participants: {
-            create: [
-              { userId },
-              { userId: recipientUserId },
-            ],
-          },
+          AND: [
+            { participants: { some: { userId } } },
+            { participants: { some: { userId: recipientUserId } } },
+            { participants: { every: { userId: { in: [userId, recipientUserId] } } } },
+          ],
         },
+        orderBy: { createdAt: "asc" },
+        include,
       });
-      conversationId = created.id;
-      fileLogger.event("Conversation created", { userId, tenantId, conversationId, recipientUserId });
-    }
-
-    const conversation = await prisma.conversation.findUnique({
-      where: { id: conversationId },
-      include: {
-        participants: {
-          include: {
-            user: { select: { id: true, email: true, name: true, avatarUrl: true } },
-          },
-        },
-      },
+      if (found) return { conversation: found, existing: true };
+      const created = await tx.conversation.create({
+        data: { tenantId, participants: { create: [{ userId }, { userId: recipientUserId }] } },
+        include,
+      });
+      return { conversation: created, existing: false };
     });
-
-    const otherParticipants = conversation!.participants
-      .filter((p) => p.userId !== userId)
-      .map((p) => ({
-        id: p.user.id,
-        email: p.user.email,
-        name: p.user.name,
-        avatarUrl: p.user.avatarUrl,
-      }));
-
+    if (!existing) {
+      const conversationId = conversation.id;
+      fileLogger.event("Conversation created", { userId, tenantId, conversationId, recipientUserId });
+      participants(req.app, tenantId, conversation.participants)?.emit("conversation", conversationId);
+    }
+    const otherParticipants = conversation.participants.filter(p => p.userId !== userId).map(p => p.user);
     res.status(existing ? 200 : 201).json({
-      id: conversation!.id,
-      tenantId: conversation!.tenantId,
+      id: conversation.id,
+      tenantId: conversation.tenantId,
       otherParticipants,
       lastMessage: null,
-      lastMessageAt: conversation!.lastMessageAt?.toISOString() ?? null,
+      lastMessageAt: conversation.lastMessageAt?.toISOString() ?? null,
       unreadCount: 0,
     });
   })
@@ -227,13 +199,27 @@ router.get(
 
     await verifyParticipant(conversationId, userId, tenantId);
 
+    const { before } = req.query;
+    if (before !== undefined && (typeof before !== "string" || !before)) {
+      throw new ValidationError("Invalid message cursor");
+    }
+    const cursor = before ? await prisma.message.findFirst({
+      where: { id: before, conversationId },
+      select: { id: true, createdAt: true },
+    }) : null;
+    if (before && !cursor) throw new ValidationError("Invalid message cursor");
     const messages = await prisma.message.findMany({
-      where: { conversationId },
-      orderBy: { createdAt: "asc" },
-      take: 100,
+      where: {
+        conversationId,
+        ...(cursor && { OR: [
+          { createdAt: { lt: cursor.createdAt } },
+          { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+        ] }),
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 50,
     });
-
-    res.json(messages.map(toMessageResponse));
+    res.json(messages.reverse().map(toMessageResponse));
   })
 );
 
@@ -248,29 +234,27 @@ router.post(
     const userId = req.userId;
     const { body } = req.body as { body: string };
 
-    await verifyParticipant(conversationId, userId, tenantId);
+    if (!body.trim()) throw new ValidationError("Message cannot be empty");
+    const { conversation } = await verifyParticipant(conversationId, userId, tenantId);
 
-    const now = new Date();
-    const [message] = await prisma.$transaction([
-      prisma.message.create({
-        data: {
-          conversationId,
-          senderId: userId,
-          body: body.trim(),
-          createdAt: now,
-        },
-      }),
-      prisma.conversation.update({
-        where: { id: conversationId },
-        data: { lastMessageAt: now },
-      }),
-      prisma.conversationParticipant.update({
-        where: { conversationId_userId: { conversationId, userId } },
-        data: { lastReadAt: now },
-      }),
-    ]);
+    const message = await prisma.$transaction(async tx => {
+      await lockMembers(tx, tenantId, conversation.participants.map(p => p.userId));
+      const latest = await tx.conversation.findUniqueOrThrow({
+        where: { id: conversationId }, select: { lastMessageAt: true },
+      });
+      // Read receipts use timestamps. Keep each new message strictly after the
+      // previous one even on a clock adjustment or two sends in one millisecond.
+      const now = new Date(Math.max(Date.now(), (latest.lastMessageAt?.getTime() ?? 0) + 1));
+      const created = await tx.message.create({
+        data: { conversationId, senderId: userId, body: body.trim(), createdAt: now },
+      });
+      await tx.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: now } });
+      return created;
+    });
 
-    res.status(201).json(toMessageResponse(message));
+    const saved = toMessageResponse(message);
+    participants(req.app, tenantId, conversation.participants)?.emit("message", saved);
+    res.status(201).json(saved);
   })
 );
 
@@ -283,13 +267,22 @@ router.post(
     const conversationId = getParam(req.params.id);
     const userId = req.userId;
 
-    await verifyParticipant(conversationId, userId, tenantId);
-
-    await prisma.conversationParticipant.update({
-      where: { conversationId_userId: { conversationId, userId } },
-      data: { lastReadAt: new Date() },
+    const { conversation } = await verifyParticipant(conversationId, userId, tenantId);
+    // Only advance through a message the client displayed, never through a newer arrival.
+    const messageId = req.body?.messageId;
+    if (typeof messageId !== "string" || !messageId) throw new ValidationError("Missing message ID");
+    const seen = await prisma.message.findFirst({
+      where: { id: messageId, conversationId, senderId: { not: userId }, deletedAt: null },
+      select: { createdAt: true },
     });
-
+    if (!seen) throw new NotFoundError("Message not found");
+    const { count } = await prisma.conversationParticipant.updateMany({
+      where: { conversationId, userId, OR: [{ lastReadAt: null }, { lastReadAt: { lt: seen.createdAt } }] },
+      data: { lastReadAt: seen.createdAt },
+    });
+    if (count) participants(req.app, tenantId, conversation.participants)?.emit("read", {
+      conversationId, userId, lastReadAt: seen.createdAt.toISOString(),
+    });
     res.json({ success: true });
   })
 );
@@ -308,6 +301,7 @@ router.delete(
         id,
         conversation: { tenantId },
       },
+      include: { conversation: { select: { participants: { select: { userId: true } } } } },
     });
     if (!message) {
       throw new NotFoundError("Message not found");
@@ -320,10 +314,11 @@ router.delete(
       return;
     }
 
-    await prisma.message.update({
+    const deleted = await prisma.message.update({
       where: { id },
       data: { deletedAt: new Date() },
     });
+    participants(req.app, tenantId, message.conversation.participants)?.emit("message", toMessageResponse(deleted));
 
     fileLogger.event("Message deleted", { userId, tenantId, messageId: id });
     res.status(204).send();

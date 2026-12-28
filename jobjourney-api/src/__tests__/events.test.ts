@@ -32,6 +32,19 @@ describe("Calendar Events Routes", () => {
       .set("Authorization", `Bearer ${token}`)
       .send({ company: "Acme", role: "Engineer" });
 
+  it("validates event times against the complete event, including partial updates", async () => {
+    await createEvent({ startAt: "invalid" }).expect(400);
+    await createEvent({ description: 123 }).expect(400);
+    await createEvent({ jobId: [] }).expect(400);
+    await createEvent({ endAt: "2026-06-15T09:00:00Z" }).expect(400);
+    const created = await createEvent({ endAt: "2026-06-15T11:00:00Z" }).expect(201);
+    const edit = (body: object) => request(app).put(`/api/tenants/${tenantId}/events/${created.body.id}`)
+      .set("Authorization", `Bearer ${token}`).send(body);
+    await edit({ title: "  " }).expect(400);
+    await edit({ startAt: "2026-06-15T12:00:00Z" }).expect(400);
+    await edit({ startAt: "2026-06-15T12:00:00Z", endAt: null }).expect(200);
+  });
+
   describe("GET /api/tenants/:tenantId/events", () => {
     it("returns empty list initially", async () => {
       const res = await request(app)

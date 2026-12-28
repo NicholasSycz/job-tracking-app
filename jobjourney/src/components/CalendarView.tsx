@@ -1,13 +1,14 @@
 import React, { useState, useMemo } from 'react';
 import { ChevronLeft, ChevronRight, Plus, X, Clock, Briefcase } from 'lucide-react';
-import { JobApplication, CalendarEvent, EventType, ApplicationStatus } from '../types';
+import { JobApplication, CalendarEvent, EventType, ApplicationStatus, UserSettings } from '../types';
 import { getInterviews } from '../utils/interview';
-import { DEFAULT_INTERVIEW_TYPES } from '../constants';
+import { resolveInterviewTypes } from '../constants';
 import { useTheme } from '../contexts/ThemeContext';
 import EventModal from './EventModal';
 
 interface Props {
   initialDay?: Date;
+  interviewTypes?: UserSettings['interviewTypes'];
   applications: JobApplication[];
   calendarEvents: CalendarEvent[];
   onEditJob: (job: JobApplication) => void;
@@ -21,6 +22,7 @@ interface DayEvent {
   id: string;
   label: string;
   time?: string;
+  timestamp?: number;
   color: string;
   bgColor: string;
   source: 'job-interview' | 'job-followup' | 'calendar';
@@ -56,7 +58,7 @@ function isSameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
-const CalendarView: React.FC<Props> = ({ initialDay, applications, calendarEvents, onEditJob, onCreateEvent, onUpdateEvent, onDeleteEvent }) => {
+const CalendarView: React.FC<Props> = ({ initialDay, interviewTypes, applications, calendarEvents, onEditJob, onCreateEvent, onUpdateEvent, onDeleteEvent }) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
@@ -99,6 +101,7 @@ const CalendarView: React.FC<Props> = ({ initialDay, applications, calendarEvent
 
   // Build a map of date-string → DayEvent[]
   const eventsByDate = useMemo(() => {
+    const typeLabels = new Map(resolveInterviewTypes(interviewTypes).map(type => [type.value, type.label]));
     const map: Record<string, DayEvent[]> = {};
 
     const addEvent = (dateKey: string, event: DayEvent) => {
@@ -112,12 +115,13 @@ const CalendarView: React.FC<Props> = ({ initialDay, applications, calendarEvent
         const d = new Date(round.scheduledAt);
         const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
         const typeLabel = round.type
-          ? (DEFAULT_INTERVIEW_TYPES.find(t => t.value === round.type)?.label ?? round.type)
+          ? (typeLabels.get(round.type) ?? round.type)
           : 'Interview';
         addEvent(key, {
           id: `interview-${app.id}-${round.id || idx}`,
           label: `${app.company} — ${typeLabel}`,
           time: formatTime(round.scheduledAt),
+          timestamp: d.getTime(),
           ...EVENT_COLORS.interview,
           source: 'job-interview',
           job: app,
@@ -144,6 +148,7 @@ const CalendarView: React.FC<Props> = ({ initialDay, applications, calendarEvent
         id: evt.id,
         label: evt.title,
         time: formatTime(evt.startAt),
+        timestamp: d.getTime(),
         ...EVENT_COLORS[evt.type],
         source: 'calendar',
         calendarEvent: evt,
@@ -153,15 +158,14 @@ const CalendarView: React.FC<Props> = ({ initialDay, applications, calendarEvent
     // Sort each day's events by time
     Object.values(map).forEach(events =>
       events.sort((a, b) => {
-        if (!a.time && !b.time) return 0;
-        if (!a.time) return 1;
-        if (!b.time) return -1;
-        return a.time.localeCompare(b.time);
+        if (a.timestamp == null) return b.timestamp == null ? 0 : 1;
+        if (b.timestamp == null) return -1;
+        return a.timestamp - b.timestamp;
       })
     );
 
     return map;
-  }, [applications, calendarEvents]);
+  }, [applications, calendarEvents, interviewTypes]);
 
   const getEventsForDate = (date: Date): DayEvent[] => {
     const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;

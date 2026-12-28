@@ -1,6 +1,6 @@
 import React from 'react';
 
-import { AuthUser, JobApplication } from '../types';
+import { AuthUser, JobApplication, UserSettings } from '../types';
 import ChallengeCard from './analytics/ChallengeCard';
 import StatusDistributionCard from './analytics/StatusDistributionCard';
 import ActivityTimelineCard from './analytics/ActivityTimelineCard';
@@ -12,12 +12,13 @@ import SalaryInsightsCard from './analytics/SalaryInsightsCard';
 
 interface Props {
   applications: JobApplication[];
+  jobSources?: UserSettings['jobSources'];
   user: AuthUser;
   onEdit: (job: JobApplication) => void;
 }
 
 // Each card owns its own derived data; this is just the page layout.
-const AnalyticsView: React.FC<Props> = ({ applications, user, onEdit }) => (
+const AnalyticsView: React.FC<Props> = ({ applications, jobSources, user, onEdit }) => (
   <div className="space-y-5">
     <ChallengeCard applications={applications} user={user} onEdit={onEdit} />
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -26,7 +27,7 @@ const AnalyticsView: React.FC<Props> = ({ applications, user, onEdit }) => (
     </div>
 
     <SalaryInsightsCard applications={applications} />
-    <SourceAttributionCard applications={applications} />
+    <SourceAttributionCard applications={applications} jobSources={jobSources} />
     <RecruitingServicesCard applications={applications} />
     <ConversionFunnelCard applications={applications} />
     <ReportGeneratorCard applications={applications} />

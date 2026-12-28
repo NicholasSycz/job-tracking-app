@@ -4,6 +4,7 @@ import { JobApplication, JobApplicationCreateInput, ApplicationStatus, Interview
 import { DEFAULT_JOB_SOURCES, DEFAULT_RECRUITING_SERVICES, resolveInterviewTypes } from '../constants';
 import { getInterviews } from '../utils/interview';
 import { findJobSource } from '../utils/jobSource';
+import { localDay } from '../utils/date';
 import { statusLabel } from '../utils/status';
 import StatusHistory from './StatusHistory';
 import InterviewRoundsEditor from './job/InterviewRoundsEditor';
@@ -43,7 +44,7 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
     company: '',
     role: '',
     status: ApplicationStatus.INTERESTED,
-    dateApplied: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; })(),
+    dateApplied: localDay(),
     description: '',
     location: '',
     salary: '',
@@ -86,7 +87,7 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
         company: '',
         role: '',
         status: ApplicationStatus.INTERESTED,
-        dateApplied: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; })(),
+        dateApplied: localDay(),
         description: '',
         location: '',
         salary: '',
@@ -113,7 +114,8 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
 
   const missingRoundDate = interviews.some(round => !round.scheduledAt && (round.type || round.outcome || round.notes?.trim()));
   const salaryError = salaryDraftError(salaryDraft);
-  const storedSource = resolvedSources.find(s => s.value === editingJob?.source);
+  const storedSource = resolvedSources.find(s => s.value === editingJob?.source)
+    ?? DEFAULT_JOB_SOURCES.find(s => s.value === editingJob?.source);
 
   // Structured fields are always sent so the server doesn't re-parse the text.
   // The text is kept as originally written unless the salary was edited.
@@ -134,7 +136,7 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
   };
 
   const handleSave = async () => {
-    if (!formData.company || !formData.role || missingRoundDate || salaryError) return;
+    if (!formData.company?.trim() || !formData.role?.trim() || missingRoundDate || salaryError || isSaving) return;
     // Resolve the label only on submit so typing never replaces part of the input.
     // An untouched edit keeps the stored value, even if it was removed from Settings.
     const typed = formData.source?.trim();
@@ -172,7 +174,7 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
           company: formData.company!,
           role: formData.role!,
           status: formData.status || ApplicationStatus.INTERESTED,
-          dateApplied: formData.dateApplied || new Date().toISOString().split('T')[0],
+          dateApplied: formData.dateApplied || localDay(),
           description: formData.description || '',
           location: formData.location || '',
           ...salaryFields,
@@ -271,7 +273,9 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
                 </datalist>
              </div>
              <div className="space-y-2">
-                <label className="field-label" htmlFor="job-application-date">Application Date</label>
+                <label className="field-label" htmlFor="job-application-date">
+                  {formData.status === ApplicationStatus.INTERESTED ? 'Date saved' : 'Application Date'}
+                </label>
                 <div className="relative">
                   <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-600" size={16} />
                   <input id="job-application-date"
@@ -390,8 +394,7 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
                   ].map(preset => {
                     const presetDate = new Date();
                     presetDate.setDate(presetDate.getDate() + preset.days);
-                    const presetDateStr = presetDate.toISOString().split('T')[0];
-                    const isSelected = formData.followUpDate?.split('T')[0] === presetDateStr;
+                    const isSelected = formData.followUpDate && localDay(new Date(formData.followUpDate)) === localDay(presetDate);
 
                     return (
                       <button
@@ -415,9 +418,13 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
                   <span className="text-xs text-slate-500 dark:text-slate-400">Or pick a date:</span>
                   <input
                     type="date"
-                    value={formData.followUpDate?.split('T')[0] || ''}
-                    onChange={e => setFormData(p => ({ ...p, followUpDate: e.target.value ? new Date(e.target.value).toISOString() : '' }))}
-                    min={new Date().toISOString().split('T')[0]}
+                    aria-label="Follow-up date"
+                    value={formData.followUpDate ? localDay(new Date(formData.followUpDate)) : ''}
+                    onChange={e => {
+                      const day = e.target.value;
+                      setFormData(p => ({ ...p, followUpDate: day ? new Date(day + 'T00:00:00').toISOString() : '' }));
+                    }}
+                    min={localDay()}
                     className="px-3 py-1.5 text-sm bg-white dark:bg-slate-800 border border-amber-200 dark:border-amber-800 rounded-lg focus:border-amber-500 outline-none text-slate-700 dark:text-slate-300"
                   />
                 </div>
@@ -465,7 +472,7 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
           </button>
           <button
             onClick={handleSave}
-            disabled={!formData.company || !formData.role || missingRoundDate || !!salaryError || isSaving}
+            disabled={!formData.company?.trim() || !formData.role?.trim() || missingRoundDate || !!salaryError || isSaving}
             className="min-w-0 flex-1 md:flex-none flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-3 sm:px-6 py-3 rounded-xl text-sm font-semibold transition-all disabled:opacity-50 shadow-sm"
           >
             {isSaving ? <Loader2 size={20} className="animate-spin" /> : <Save size={20} />}

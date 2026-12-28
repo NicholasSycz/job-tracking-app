@@ -1,5 +1,5 @@
-import { Router } from "express";
-import { randomUUID } from "node:crypto";
+import { json, RequestHandler, Router } from "express";
+import { InterviewRoundData, roundsFromRequest, latestRound, earliestRoundDate, roundsToJson } from "../services/interviewRounds";
 import { Prisma, TenantRole, InterviewOutcome, ApplicationStatus } from "@prisma/client";
 import { prisma } from "../db";
 import { requireAuth } from "../middleware/auth";
@@ -7,7 +7,7 @@ import { requireTenantMember } from "../middleware/tenantAuth";
 import { AuthenticatedRequest, getParam } from "../types/auth";
 import { asyncHandler } from "../middleware/errorHandler";
 import { ForbiddenError, NotFoundError, ValidationError } from "../utils/errors";
-import { validate, schemas } from "../middleware/validate";
+import { isValidDate, validate, validateField, schemas } from "../middleware/validate";
 import { fileLogger } from "../utils/fileLogger";
 import { applicationChanged, dispatchApplicationNotifications, queueApplicationNotification } from "../services/applicationNotifications";
 import { recordJobActivity } from "../services/jobActivity";
@@ -16,6 +16,16 @@ import { EMPTY_SALARY, StructuredSalary, hasStructuredSalary, parseSalaryText, s
 
 const router = Router();
 
+// A 200-row export with descriptions can exceed Express's default 100 KB.
+// Parse the larger body only on the authenticated import endpoint.
+const parseImport = json({ limit: "10mb" });
+const readImport: RequestHandler = (req, res, next) => {
+  parseImport(req, res, error => next(error ? new ValidationError(
+    error.type === "entity.too.large" ? "Import exceeds 10 MB. Split your file and try again." : "Invalid JSON import."
+  ) : undefined));
+};
+export const importBody = [requireAuth, readImport];
+
 // All routes require authentication
 router.use(requireAuth);
 
@@ -23,81 +33,7 @@ function canMutateJob(role: TenantRole | undefined, userId: string, job: { creat
   return role === TenantRole.owner || job.createdByUserId === userId;
 }
 
-// --- Interview rounds (stored as a JSON array on the job) ---
-interface InterviewRoundData {
-  id: string;
-  type: string;
-  scheduledAt: string; // ISO datetime
-  outcome: InterviewOutcome | null;
-  notes: string;
-}
-
-const VALID_OUTCOMES = Object.values(InterviewOutcome) as string[];
 const VALID_STATUSES = Object.values(ApplicationStatus) as string[];
-
-function cleanInterviewRounds(input: unknown): InterviewRoundData[] {
-  if (!Array.isArray(input)) return [];
-  const rounds: InterviewRoundData[] = [];
-  for (const r of input) {
-    if (!r || typeof r !== "object") continue;
-    const raw = r as Record<string, unknown>;
-    const scheduledAt = raw.scheduledAt;
-    if (typeof scheduledAt !== "string" || isNaN(new Date(scheduledAt).getTime())) continue;
-    rounds.push({
-      id: typeof raw.id === "string" && raw.id ? raw.id : randomUUID(),
-      type: typeof raw.type === "string" ? raw.type : "",
-      scheduledAt: new Date(scheduledAt).toISOString(),
-      outcome: typeof raw.outcome === "string" && VALID_OUTCOMES.includes(raw.outcome) ? (raw.outcome as InterviewOutcome) : null,
-      notes: typeof raw.notes === "string" ? raw.notes : "",
-    });
-  }
-  return rounds;
-}
-
-/**
- * Resolve the interview rounds for a request body. Returns `undefined` when the
- * request doesn't mention interviews at all (so updates can leave them untouched).
- * Falls back to the legacy single-interview fields (synthesizing one round) for
- * clients that still send `interviewDate` (e.g. bulk import / extension).
- */
-function roundsFromRequest(body: {
-  interviews?: unknown;
-  interviewDate?: unknown;
-  interviewOutcome?: unknown;
-  interviewNotes?: unknown;
-}): InterviewRoundData[] | undefined {
-  if (body.interviews !== undefined) return cleanInterviewRounds(body.interviews);
-  if (body.interviewDate !== undefined) {
-    if (!body.interviewDate || typeof body.interviewDate !== "string") return [];
-    const d = new Date(body.interviewDate);
-    if (isNaN(d.getTime())) return [];
-    return [{
-      id: randomUUID(),
-      type: "",
-      scheduledAt: d.toISOString(),
-      outcome: typeof body.interviewOutcome === "string" && VALID_OUTCOMES.includes(body.interviewOutcome) ? (body.interviewOutcome as InterviewOutcome) : null,
-      notes: typeof body.interviewNotes === "string" ? body.interviewNotes : "",
-    }];
-  }
-  return undefined;
-}
-
-function earliestRoundDate(rounds: InterviewRoundData[]): Date | null {
-  if (rounds.length === 0) return null;
-  return rounds.reduce<Date>((min, r) => {
-    const t = new Date(r.scheduledAt);
-    return t.getTime() < min.getTime() ? t : min;
-  }, new Date(rounds[0].scheduledAt));
-}
-
-function latestRound(rounds: InterviewRoundData[]): InterviewRoundData | null {
-  if (rounds.length === 0) return null;
-  return rounds.reduce((a, b) => new Date(b.scheduledAt).getTime() >= new Date(a.scheduledAt).getTime() ? b : a);
-}
-
-function roundsToJson(rounds: InterviewRoundData[]): Prisma.InputJsonValue {
-  return rounds as unknown as Prisma.InputJsonValue;
-}
 
 /**
  * Resolve structured salary fields for a request body. Explicit fields win;
@@ -263,7 +199,7 @@ router.post("/tenants/:tenantId/applications", requireTenantMember, validate(sch
 router.post("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncHandler(async (req: AuthenticatedRequest, res) => {
   const tenantId = getParam(req.params.tenantId);
   const userId = req.userId;
-  const { applications } = req.body as { applications: Array<{
+  const { applications } = (req.body ?? {}) as { applications: Array<{
     company: string;
     role: string;
     status?: string;
@@ -274,6 +210,9 @@ router.post("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncHa
     link?: string;
     notes?: string;
     source?: string;
+    recruitingService?: string;
+    stagesReached?: Partial<Record<ApplicationStatus, string>>;
+    interviews?: unknown;
     externalJobId?: string;
     followUpDate?: string;
     reminderEnabled?: boolean;
@@ -290,17 +229,21 @@ router.post("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncHa
     throw new ValidationError("Maximum 200 applications per import");
   }
 
-  // Validate required fields
+  // Validate the whole batch before creating any records.
   const errors: string[] = [];
   applications.forEach((app, index) => {
-    if (!app.company || typeof app.company !== 'string' || app.company.trim() === '') {
-      errors.push(`Application ${index + 1}: company is required`);
+    const prefix = `Application ${index + 1}: `;
+    if (!app || typeof app !== "object" || Array.isArray(app)) {
+      errors.push(prefix + "expected an application object");
+      return;
     }
-    if (!app.role || typeof app.role !== 'string' || app.role.trim() === '') {
-      errors.push(`Application ${index + 1}: role is required`);
+    for (const [key, field] of Object.entries(schemas.createApplication)) {
+      const error = validateField(key, app[key as keyof typeof app], field);
+      if (error) errors.push(prefix + error);
     }
-    if (app.status && !VALID_STATUSES.includes(app.status)) {
-      errors.push(`Application ${index + 1}: invalid status "${app.status}"`);
+    if (app.stagesReached != null && (typeof app.stagesReached !== "object" || Array.isArray(app.stagesReached) ||
+        Object.entries(app.stagesReached).some(([status, date]) => !VALID_STATUSES.includes(status) || !isValidDate(date)))) {
+      errors.push(prefix + "invalid stage or stage date");
     }
   });
 
@@ -308,14 +251,23 @@ router.post("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncHa
     throw new ValidationError(errors.join('; '));
   }
 
-  // Create all applications
+  const prepared = applications.map((app, index) => {
+    try {
+      const rounds = roundsFromRequest(app) ?? [];
+      const salary = salaryFromRequest(app) ?? EMPTY_SALARY;
+      const status = (app.status as ApplicationStatus) || "INTERESTED";
+      const stages = new Map(Object.entries(app.stagesReached ?? {}));
+      if (!stages.has(status)) stages.set(status, new Date().toISOString());
+      return { app, rounds, latest: latestRound(rounds), salary, status, stages };
+    } catch (error) {
+      if (error instanceof ValidationError) throw new ValidationError(`Application ${index + 1}: ${error.message}`);
+      throw error;
+    }
+  });
   const createdJobs = await prisma.$transaction(async (tx) => {
     const jobs: Prisma.JobGetPayload<{ include: typeof withStageAudits }>[] = [];
 
-    for (const app of applications) {
-      const rounds = roundsFromRequest(app) ?? [];
-      const structuredSalary = salaryFromRequest(app as Record<string, unknown>) ?? EMPTY_SALARY;
-      const status = (app.status as ApplicationStatus) || "INTERESTED";
+    for (const { app, rounds, latest, salary, status, stages } of prepared) {
       const job = await tx.job.create({
         data: {
           tenantId,
@@ -327,17 +279,22 @@ router.post("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncHa
           description: app.description || null,
           location: app.location || null,
           salary: app.salary || null,
-          ...structuredSalary,
+          ...salary,
           link: app.link || null,
           notes: app.notes || null,
           source: app.source || 'manual',
           externalJobId: app.externalJobId || null,
+          recruitingService: app.recruitingService || null,
           followUpDate: app.followUpDate ? new Date(app.followUpDate) : null,
           reminderEnabled: app.reminderEnabled || false,
           interviews: roundsToJson(rounds),
           interviewDate: earliestRoundDate(rounds),
+          interviewOutcome: latest?.outcome ?? null,
+          interviewNotes: latest?.notes || null,
           interviewReminderEnabled: app.interviewReminderEnabled || false,
-          stageAudits: { create: { tenantId, userId, status } },
+          stageAudits: { create: Array.from(stages, ([stage, date]) => ({
+            tenantId, userId, status: stage as ApplicationStatus, reachedAt: new Date(date),
+          })) },
         },
         include: withStageAudits,
       });
@@ -376,9 +333,9 @@ router.post("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncHa
 router.delete("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncHandler(async (req: AuthenticatedRequest, res) => {
   const tenantId = getParam(req.params.tenantId);
   const userId = req.userId;
-  const { ids } = req.body as { ids: string[] };
+  const { ids } = (req.body ?? {}) as { ids: string[] };
 
-  if (!ids || !Array.isArray(ids) || ids.length === 0) {
+  if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== "string" || !id.trim())) {
     throw new ValidationError("No application IDs provided");
   }
 
@@ -400,15 +357,10 @@ router.delete("/tenants/:tenantId/applications/bulk", requireTenantMember, async
 
   const validIds = jobs.map((j) => j.id);
 
-  // Delete status history first
-  await prisma.jobStatusHistory.deleteMany({
-    where: { jobId: { in: validIds } },
-  });
-
-  // Delete jobs
-  const result = await prisma.job.deleteMany({
-    where: { id: { in: validIds } },
-  });
+  const [, result] = await prisma.$transaction([
+    prisma.jobStatusHistory.deleteMany({ where: { jobId: { in: validIds } } }),
+    prisma.job.deleteMany({ where: { id: { in: validIds } } }),
+  ]);
 
   fileLogger.event("Bulk delete", { userId, tenantId, count: result.count });
   res.json({ deleted: result.count });
@@ -418,9 +370,9 @@ router.delete("/tenants/:tenantId/applications/bulk", requireTenantMember, async
 router.patch("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncHandler(async (req: AuthenticatedRequest, res) => {
   const tenantId = getParam(req.params.tenantId);
   const userId = req.userId;
-  const { ids, status } = req.body as { ids: string[]; status: string };
+  const { ids, status } = (req.body ?? {}) as { ids: string[]; status: string };
 
-  if (!ids || !Array.isArray(ids) || ids.length === 0) {
+  if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== "string" || !id.trim())) {
     throw new ValidationError("No application IDs provided");
   }
 
@@ -434,6 +386,7 @@ router.patch("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncH
   // Verify all jobs belong to tenant
   const jobs = await prisma.job.findMany({
     where: { id: { in: ids }, tenantId },
+    select: { id: true, createdByUserId: true, status: true },
   });
 
   // Non-owners can only bulk-update applications they created.
@@ -446,9 +399,13 @@ router.patch("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncH
     }
   }
 
-  const validIds = jobs.map((j) => j.id);
-
-  const changedCount = jobs.filter(job => job.status !== status).length;
+  const changed = jobs.filter(job => job.status !== status);
+  const validIds = changed.map(job => job.id);
+  const changedCount = changed.length;
+  if (!changedCount) {
+    res.json({ updated: 0 });
+    return;
+  }
   await prisma.$transaction(async (tx) => {
     // Update all jobs
     await tx.job.updateMany({
@@ -467,12 +424,10 @@ router.patch("/tenants/:tenantId/applications/bulk", requireTenantMember, asyncH
       })),
     });
     await recordStagesReached(tx, validIds.map(jobId => ({ tenantId, jobId, userId, status: status as ApplicationStatus })));
-    await recordJobActivity(tx, jobs.filter(job => job.status !== status).map(job => ({
+    await recordJobActivity(tx, changed.map(job => ({
       tenantId, jobId: job.id, userId, type: "UPDATED" as const, fromStatus: job.status, toStatus: status as ApplicationStatus,
     })));
-    if (changedCount) {
-      await queueApplicationNotification(tx, tenantId, userId, "JOB_UPDATED", "Jobs updated", `${changedCount} application${changedCount === 1 ? "" : "s"} changed to ${status}`);
-    }
+    await queueApplicationNotification(tx, tenantId, userId, "JOB_UPDATED", "Jobs updated", `${changedCount} application${changedCount === 1 ? "" : "s"} changed to ${status}`);
   });
 
   fileLogger.event("Bulk status update", { userId, tenantId, count: validIds.length, status });
@@ -530,7 +485,7 @@ router.put("/tenants/:tenantId/applications/:id", requireTenantMember, validate(
         notes: notes !== undefined ? notes || null : existingJob.notes,
         source: source !== undefined ? source || null : existingJob.source,
         externalJobId: externalJobId !== undefined ? externalJobId || null : existingJob.externalJobId,
-        followUpDate: followUpDate !== undefined ? (followUpDate ? new Date(followUpDate) : null) : existingJob.followUpDate,
+        ...followUpChanges(followUpDate, existingJob.followUpDate),
         reminderEnabled: reminderEnabled !== undefined ? reminderEnabled : existingJob.reminderEnabled,
         interviews: requestedRounds !== undefined ? roundsToJson(requestedRounds) : undefined,
         interviewDate: requestedRounds !== undefined ? earliestRoundDate(requestedRounds) : existingJob.interviewDate,
@@ -588,15 +543,10 @@ router.delete("/tenants/:tenantId/applications/:id", requireTenantMember, asyncH
     throw new ForbiddenError("You can only delete applications you created");
   }
 
-  // Delete status history first (due to foreign key constraint)
-  await prisma.jobStatusHistory.deleteMany({
-    where: { jobId: id },
-  });
-
-  // Delete the job
-  await prisma.job.delete({
-    where: { id },
-  });
+  await prisma.$transaction([
+    prisma.jobStatusHistory.deleteMany({ where: { jobId: id } }),
+    prisma.job.delete({ where: { id } }),
+  ]);
 
   fileLogger.event("Application deleted", { userId, tenantId, jobId: id, company: existingJob.company, role: existingJob.role });
   res.status(204).send();
@@ -679,6 +629,9 @@ router.get("/tenants/:tenantId/reminders/pending", requireTenantMember, asyncHan
   const pendingReminders = await prisma.job.findMany({
     where: {
       tenantId,
+      createdByUserId: req.userId,
+      archiveId: null,
+      status: { notIn: ["REJECTED", "GHOSTED", "OFFER"] },
       reminderEnabled: true,
       followUpDate: {
         lte: now,
@@ -764,6 +717,12 @@ router.post("/tenants/:tenantId/applications/:id/interview-reminder-sent", requi
   res.json({ success: true });
 }));
 
+function followUpChanges(value: string | null | undefined, previous: Date | null) {
+  if (value === undefined) return {};
+  const followUpDate = value ? new Date(value) : null;
+  return followUpDate?.getTime() === previous?.getTime() ? {} : { followUpDate, reminderSentAt: null };
+}
+
 // PATCH /api/tenants/:tenantId/applications/:id/reminder - Update reminder settings
 router.patch("/tenants/:tenantId/applications/:id/reminder", requireTenantMember, asyncHandler(async (req: AuthenticatedRequest, res) => {
   const tenantId = getParam(req.params.tenantId);
@@ -783,16 +742,22 @@ router.patch("/tenants/:tenantId/applications/:id/reminder", requireTenantMember
     throw new ForbiddenError("You can only modify applications you created");
   }
 
-  const { followUpDate, reminderEnabled, reminderSentAt } = req.body;
+  const { followUpDate, reminderEnabled, reminderSentAt } = req.body ?? {};
+  for (const date of [followUpDate, reminderSentAt]) {
+    if (date != null && date !== "" && !isValidDate(date)) throw new ValidationError("Invalid reminder date");
+  }
+  if (reminderEnabled !== undefined && typeof reminderEnabled !== "boolean") {
+    throw new ValidationError("reminderEnabled must be a boolean");
+  }
 
   const job = await prisma.$transaction(async (tx) => {
     const updated = await tx.job.update({
       where: { id },
       include: withStageAudits,
       data: {
-        followUpDate: followUpDate !== undefined ? (followUpDate ? new Date(followUpDate) : null) : existingJob.followUpDate,
-        reminderEnabled: reminderEnabled !== undefined ? reminderEnabled : existingJob.reminderEnabled,
-        reminderSentAt: reminderSentAt !== undefined ? (reminderSentAt ? new Date(reminderSentAt) : null) : existingJob.reminderSentAt,
+        ...followUpChanges(followUpDate, existingJob.followUpDate),
+        reminderEnabled,
+        ...(reminderSentAt !== undefined && { reminderSentAt: reminderSentAt ? new Date(reminderSentAt) : null }),
       },
     });
     if (applicationChanged(existingJob, updated)) {

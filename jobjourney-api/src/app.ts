@@ -3,10 +3,12 @@ import express from "express";
 import cors from "cors";
 
 import authRoutes from "./routes/auth";
-import applicationRoutes from "./routes/applications";
+import inboxRoutes, { inboxBody } from "./routes/inbox";
+import applicationRoutes, { importBody } from "./routes/applications";
 import settingsRoutes from "./routes/settings";
 import goalsRoutes from "./routes/goals";
 import messagesRoutes from "./routes/messages";
+import assistantRoutes, { assistantBody } from "./routes/assistant";
 import membersRoutes from "./routes/members";
 import eventsRoutes from "./routes/events";
 import archiveRoutes from "./routes/archives";
@@ -29,10 +31,15 @@ app.use(
   })
 );
 
+app.use("/api/tenants/:tenantId/assistant", assistantBody);
+app.use("/api/tenants/:tenantId/inbox", inboxBody);
+app.post("/api/tenants/:tenantId/applications/bulk", ...importBody);
 app.use(express.json());
 
 // Routes without rate limiting for tests
 app.use("/auth", authRoutes);
+app.use("/api", inboxRoutes);
+app.use("/api", assistantRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/email-reports", emailReportRoutes);
 app.use("/api", applicationRoutes);

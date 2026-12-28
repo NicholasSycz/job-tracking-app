@@ -214,6 +214,8 @@ const ApplicationsView: React.FC<Props> = ({
     try {
       await onBulkDelete(Array.from(selectedIds));
       setSelectedIds(new Set());
+    } catch {
+      // The hook shows the error. Keep the selected rows available for retry.
     } finally {
       setIsBulkOperating(false);
     }
@@ -225,6 +227,8 @@ const ApplicationsView: React.FC<Props> = ({
     try {
       await onBulkStatusUpdate(Array.from(selectedIds), status);
       setSelectedIds(new Set());
+    } catch {
+      // Keep the selection on a failed update too.
     } finally {
       setIsBulkOperating(false);
     }

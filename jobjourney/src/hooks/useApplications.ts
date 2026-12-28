@@ -101,6 +101,7 @@ export function useApplications() {
       } catch (err) {
         console.error("Failed to bulk delete", err);
         showError("Delete Failed", "Unable to delete the selected applications. Please try again.");
+        throw err;
       }
     },
     [showSuccess, showError]
@@ -111,7 +112,7 @@ export function useApplications() {
       try {
         const result = await apiService.bulkUpdateStatus(ids, status);
         setApplications((prev) =>
-          prev.map((app) => (ids.includes(app.id)
+          prev.map((app) => (ids.includes(app.id) && app.status !== status
             // Mirror the server's audit: an earlier first-reached date for this status wins.
             ? { ...app, status, stagesReached: { [status]: new Date().toISOString(), ...app.stagesReached } }
             : app))
@@ -123,6 +124,7 @@ export function useApplications() {
       } catch (err) {
         console.error("Failed to bulk update status", err);
         showError("Update Failed", "Unable to update the selected applications. Please try again.");
+        throw err;
       }
     },
     [showSuccess, showError]

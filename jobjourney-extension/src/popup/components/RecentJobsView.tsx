@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { jobMessages } from '../../shared/messaging';
+import { recentJobDate } from '../../shared/dates';
 import { APPLICATIONS_URL, STATUS_COLORS } from '../../shared/constants';
 import { ApplicationStatus } from '../../shared/types';
 import type { JobApplication } from '../../shared/types';
@@ -10,6 +11,7 @@ const RecentJobsView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
 
   useEffect(() => {
     loadJobs();
@@ -34,32 +36,20 @@ const RecentJobsView: React.FC = () => {
   };
 
   const handleStatusChange = async (jobId: string, newStatus: ApplicationStatus) => {
+    if (updatingId !== null) return;
+    setUpdateError(null);
     setUpdatingId(jobId);
 
     try {
       const response = await jobMessages.updateStatus(jobId, newStatus);
-      if (response.success && response.data) {
-        setJobs((prev) =>
-          prev.map((job) => (job.id === jobId ? { ...job, status: newStatus } : job))
-        );
-      }
+      const updated = response.data;
+      if (!response.success || !updated) throw new Error(response.error || 'Could not update this job.');
+      setJobs(prev => prev.map(job => job.id === jobId ? updated : job));
     } catch (err) {
-      console.error('Failed to update status:', err);
+      setUpdateError(err instanceof Error ? err.message : 'Could not update this job.');
     } finally {
       setUpdatingId(null);
     }
-  };
-
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    const now = new Date();
-    const diffDays = Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60 * 24));
-
-    if (diffDays === 0) return 'Today';
-    if (diffDays === 1) return 'Yesterday';
-    if (diffDays < 7) return `${diffDays} days ago`;
-
-    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   };
 
   if (loading) {
@@ -105,6 +95,7 @@ const RecentJobsView: React.FC = () => {
 
   return (
     <div className="p-3 space-y-2">
+      {updateError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{updateError}</p>}
       {jobs.map((job) => {
         const colors = STATUS_COLORS[job.status] || STATUS_COLORS.INTERESTED;
         const isUpdating = updatingId === job.id;
@@ -125,7 +116,7 @@ const RecentJobsView: React.FC = () => {
                 </p>
               </div>
               <span className="text-[10px] text-slate-400 dark:text-slate-500 whitespace-nowrap">
-                {formatDate(job.dateApplied)}
+                {recentJobDate(job.dateApplied)}
               </span>
             </div>
 
@@ -134,7 +125,8 @@ const RecentJobsView: React.FC = () => {
                 <select
                   value={job.status}
                   onChange={(e) => handleStatusChange(job.id, e.target.value as ApplicationStatus)}
-                  disabled={isUpdating}
+                  aria-label={`Status of ${job.role} at ${job.company}`}
+                  disabled={updatingId !== null}
                   className={`w-full px-2 py-1 text-xs font-medium rounded-lg border-0 appearance-none cursor-pointer ${colors.bg} ${colors.text} ${isUpdating ? 'opacity-50' : ''}`}
                 >
                   {Object.values(ApplicationStatus).map((status) => (
@@ -150,7 +142,7 @@ const RecentJobsView: React.FC = () => {
                 )}
               </div>
 
-              {job.link && (
+              {job.link && /^https?:\/\//i.test(job.link) && (
                 <a
                   href={job.link}
                   target="_blank"

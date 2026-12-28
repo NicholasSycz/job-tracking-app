@@ -20,6 +20,8 @@ async function mockSessionApi(page: Page, delayFirstAccount = false) {
   const handle = async (route: Route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    // This fixture delays account data only. The Socket.IO handshake is a separate transport.
+    if (path.startsWith('/api/socket.io/')) return route.abort('connectionfailed');
     const authorization = request.headers().authorization;
     const body = request.postData() ? request.postDataJSON() : undefined;
     requests.push({ path, body, authorization });
@@ -96,6 +98,20 @@ async function expectFreshAccount(page: Page) {
   await page.locator('aside').getByRole('button', { name: 'Calendar', exact: true }).click();
   await expect(page.getByText('Private recruiter call', { exact: true })).toHaveCount(0);
 }
+
+test('signing out in a second tab clears the first tab and its private workspace', async ({ page, context }) => {
+  await mockSessionApi(page);
+  await page.goto('/');
+  await login(page, 'a');
+  await expect(page.getByText('Private company', { exact: true })).toBeVisible();
+  const otherTab = await context.newPage();
+  await mockSessionApi(otherTab);
+  await otherTab.goto('/');
+  await expect(otherTab.getByText('Private company', { exact: true })).toBeVisible();
+  await logout(otherTab);
+  await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible();
+  await expect(page.getByText('Private company', { exact: true })).toHaveCount(0);
+});
 
 test('OAuth callback restores the session instead of opening password reset', async ({ page }) => {
   const api = await mockSessionApi(page);

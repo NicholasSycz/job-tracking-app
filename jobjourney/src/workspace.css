@@ -14,7 +14,7 @@
 }
 .topbar-inner { display: flex; align-items: center; height: 74px; }
 .brand-home { display: flex; margin-right: clamp(32px, 5vw, 84px); }
-.topbar nav { flex: 1; display: flex; align-items: center; height: 100%; gap: clamp(18px, 2.15vw, 35px); }
+.topbar nav { flex: 1; display: flex; align-items: center; height: 100%; gap: clamp(16px, 1.5vw, 26px); white-space: nowrap; }
 .nav-link, .nav-icon {
   color: var(--muted);
   display: flex;
@@ -114,9 +114,18 @@
 .new-job:hover, .empty-panel button:hover, .auth-submit:hover { background: #3043cb; transform: translateY(-1px); }
 .mobile-bottom-nav { background: var(--paper); }
 .mobile-bottom-nav button[aria-current] { background: var(--highlight); color: var(--accent); }
-@media (max-width: 1199px) {
+@media (min-width: 1024px) and (max-width: 1320px) {
+  .topbar nav { gap: 16px; }
+  .brand-home { margin-right: 28px; }
+}
+@media (max-width: 1299px) {
   .app-shell { --gutter: 3vw; }
   .nav-link:not(.nav-settings) svg { display: none; }
+}
+@media (min-width: 1024px) and (max-width: 1120px) {
+  .topbar nav { gap: 12px; }
+  .nav-link { font-size: 13px; }
+  .brand-home { margin-right: 18px; }
 }
 @media (max-width: 1023px) {
   .app-shell { --gutter: max(16px, 3vw); }

@@ -34,6 +34,20 @@ describe("Archive Routes", () => {
     await createJob("New C", "2025-07-01");
   });
 
+  it("keeps archived and closed jobs out of extension reminder checks", async () => {
+    const api = `/api/tenants/${tenantId}`;
+    const auth = { Authorization: `Bearer ${token}` };
+    for (const [company, status, dateApplied] of [["Archived", "APPLIED", "2025-01-01"], ["Closed", "REJECTED", "2025-07-01"],
+      ["Active", "INTERVIEWING", "2025-07-01"]]) {
+      await request(app).post(api + "/applications").set(auth).send({
+        company, status, dateApplied, role: "Developer", followUpDate: "2025-07-05", reminderEnabled: true,
+      }).expect(201);
+    }
+    await archive({ name: "History", startDate: "2025-01-01", endDate: "2025-06-30" }).expect(201);
+    const reminders = await request(app).get(api + "/reminders/pending").set(auth).expect(200);
+    expect(reminders.body.map((row: { company: string }) => row.company)).toEqual(["Active"]);
+  });
+
   it("previews how many current jobs a range covers", async () => {
     const res = await request(app)
       .get(`/api/tenants/${tenantId}/archives/preview?startDate=2025-01-01&endDate=2025-06-30`)

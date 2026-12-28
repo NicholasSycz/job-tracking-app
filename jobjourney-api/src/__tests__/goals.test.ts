@@ -12,6 +12,13 @@ describe("Goals Routes", () => {
   });
 
   describe("GET /api/goals/current", () => {
+    it("returns the same new monthly goal when several tabs open together", async () => {
+      const responses = await Promise.all(Array.from({ length: 5 }, () =>
+        request(app).get("/api/goals/current").set("Authorization", `Bearer ${token}`).expect(200)
+      ));
+      expect(new Set(responses.map(res => res.body.id)).size).toBe(1);
+    });
+
     it("auto-creates a goal for the current month", async () => {
       const res = await request(app)
         .get("/api/goals/current")
@@ -42,6 +49,13 @@ describe("Goals Routes", () => {
   });
 
   describe("PUT /api/goals/current", () => {
+    it("rejects fractions and partially numeric values", async () => {
+      for (const target of [25.7, "10jobs", [30]]) {
+        await request(app).put("/api/goals/current").set("Authorization", `Bearer ${token}`)
+          .send({ target }).expect(400);
+      }
+    });
+
     it("sets a custom target", async () => {
       const res = await request(app)
         .put("/api/goals/current")

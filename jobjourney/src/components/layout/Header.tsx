@@ -14,7 +14,7 @@ const Header: React.FC<Props> = ({ name, currentView, searchQuery, onSearchChang
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const search = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k' || document.querySelector('[role="dialog"], dialog[open]')) return;
+      if (!input.current || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k' || document.querySelector('[role="dialog"], dialog[open]')) return;
       event.preventDefault();
       input.current?.focus();
       input.current?.select();
@@ -41,17 +41,19 @@ const Header: React.FC<Props> = ({ name, currentView, searchQuery, onSearchChang
               </h1>
               <p>{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p>
             </>
-          ) : <h1 className="capitalize">{currentView}</h1>}
+          ) : <h1 className="capitalize">{currentView === 'inbox' ? 'Smart Inbox' : currentView}</h1>}
         </div>
-        <div className="job-search">
+        {currentView !== 'assistant' && currentView !== 'inbox' && <div className="job-search">
           <Search size={18} />
-          <input ref={input} type="text" placeholder="Search..." aria-label="Search applications"
+          <input ref={input} type="text"
+            placeholder={currentView === 'messages' ? 'Search conversations…' : 'Search...'}
+            aria-label={currentView === 'messages' ? 'Search conversations' : 'Search applications'}
             value={searchQuery} onChange={e => onSearchChange(e.target.value)}
             onKeyDown={e => { if (e.key === 'Escape') { onSearchChange(''); input.current?.blur(); } }} />
           {searchQuery
             ? <button aria-label="Clear search" onClick={() => { onSearchChange(''); input.current?.focus(); }}><X size={17} /></button>
             : <kbd className="hidden lg:block">{/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd>}
-        </div>
+        </div>}
         <button className="new-job hidden lg:flex" onClick={onAddApplication}>
           <Plus size={18} />New Opportunity
         </button>

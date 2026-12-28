@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 
-import { JobApplication, JobApplicationCreateInput, ViewType } from "./types";
+import { AssistantConversation, JobApplication, JobApplicationCreateInput, ViewType } from "./types";
 import DashboardView from "./components/DashboardView";
 import ApplicationsView from "./components/ApplicationsView";
 import MessagesView from "./components/MessagesView";
@@ -21,9 +21,12 @@ import { useApplications } from "./hooks/useApplications";
 import { useGoals } from "./hooks/useGoals";
 import { useSettings } from "./hooks/useSettings";
 import { useCalendarEvents } from "./hooks/useCalendarEvents";
-import { useUnreadCount } from "./hooks/useUnreadCount";
+import { useChat } from "./hooks/useChat";
+import "./services/inbox";
 
 const AnalyticsView = React.lazy(() => import("./components/AnalyticsView"));
+const AssistantView = React.lazy(() => import("./components/assistant/AssistantView"));
+const InboxView = React.lazy(() => import("./components/inbox/InboxView"));
 
 const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) => {
   const { showError } = useToast();
@@ -72,8 +75,9 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
   const [currentView, setCurrentView] = useState<ViewType>(() => {
     const view = new URLSearchParams(window.location.search).get("view");
     // Links from push notifications and the daily email open these views directly.
-    return view === "applications" || view === "calendar" || view === "settings" ? view : "dashboard";
+    return view === "applications" || view === "calendar" || view === "settings" || view === "messages" || view === "assistant" || view === "inbox" ? view : "dashboard";
   });
+  const [conversation, setConversation] = useState<AssistantConversation | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingJob, setEditingJob] = useState<JobApplication | undefined>();
   const [searchQuery, setSearchQuery] = useState("");
@@ -90,7 +94,7 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
   }, []);
 
   const search = (value: string) => {
-    if (value && currentView !== "analytics" && currentView !== "applications") {
+    if (value && currentView !== "analytics" && currentView !== "applications" && currentView !== "messages") {
       navigate("applications");
     }
     setSearchQuery(value);
@@ -146,7 +150,20 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
     onAuthenticated: loadData,
   });
 
-  const { unreadCount, refresh: refreshUnreadCount } = useUnreadCount(user);
+  const chat = useChat(user);
+  const { unreadCount } = chat;
+
+  // Other tabs share the credentials used by HTTP and Socket.IO. Tear down
+  // private data and the old socket together before restoring a new session.
+  useEffect(() => {
+    if (!user && !isLoading) return;
+    const changed = (event: StorageEvent) => {
+      if (event.storageArea !== localStorage) return;
+      if (event.key === null || event.key === "auth_token" || event.key === "tenant_id") onSessionEnd();
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [user, isLoading, onSessionEnd]);
 
   const filteredApplications = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -197,6 +214,12 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
       showError("Refresh Failed", "Your applications couldn't be reloaded. Please refresh.");
     });
   }, [loadApplications, showError]);
+
+  useEffect(() => {
+    const socket = chat.socket;
+    socket?.on("assistant:finished", refreshApplications);
+    return () => { socket?.off("assistant:finished", refreshApplications); };
+  }, [chat.socket, refreshApplications]);
 
   if (!user) {
     return <LoginView onLogin={login} inviteToken={pendingInviteToken} initialResetToken={resetToken} />;
@@ -260,11 +283,12 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
               )}
               {currentView === "analytics" && (
                 <React.Suspense fallback={<p role="status" className="p-8 text-center">Loading analytics…</p>}>
-                  <AnalyticsView applications={filteredApplications} user={user} onEdit={openEditModal} />
+                  <AnalyticsView applications={filteredApplications} jobSources={userSettings?.jobSources} user={user} onEdit={openEditModal} />
                 </React.Suspense>
               )}
               {currentView === "calendar" && (
                 <CalendarView
+                  interviewTypes={userSettings?.interviewTypes}
                   initialDay={calendarDay}
                   applications={applications}
                   calendarEvents={calendarEvents}
@@ -275,7 +299,18 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
                 />
               )}
               {currentView === "messages" && (
-                <MessagesView currentUser={user} onUnreadChange={refreshUnreadCount} />
+                <MessagesView currentUser={user} chat={chat} search={searchQuery} />
+              )}
+              {currentView === "inbox" && (
+                <React.Suspense fallback={<p role="status">Loading Smart Inbox…</p>}>
+                  <InboxView applications={applications} userId={user.id} onRefresh={refreshApplications} />
+                </React.Suspense>
+              )}
+              {currentView === "assistant" && (
+                <React.Suspense fallback={<p role="status">Loading assistant…</p>}>
+                  <AssistantView applications={applications} conversation={conversation} setConversation={setConversation}
+                    onRefresh={refreshApplications} socket={chat.socket} onEdit={openEditModal} />
+                </React.Suspense>
               )}
               {currentView === "settings" && (
                 <SettingsView

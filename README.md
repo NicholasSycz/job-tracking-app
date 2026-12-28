@@ -149,6 +149,73 @@ npm run dev
 
 The app will be available at `http://localhost:3000`.
 
+## AI assistant
+
+After applying the database migrations and generating the Prisma client, run the setup command once on the API host and restart the API.
+
+```bash
+cd jobjourney-api
+npm run assistant:setup
+```
+
+This generates a private `ASSISTANT_ENCRYPTION_KEY` in the API's ignored `.env` file. You can also supply a 32-byte, base64-encoded secret through the server environment. Keep the key stable across releases and API instances, and store a protected backup separately from the database. Losing the key means users must reconnect. Use HTTPS outside localhost and only connect keys to a server you trust. The API can decrypt keys to contact the chosen provider.
+
+Open **Assistant** (under **More** on mobile) and choose OpenAI, Anthropic or Groq + Tavily. Each workspace member has one active connection and search plan. Click the current provider in the toolbar to switch. Saving keys makes no external request. The first chat or search checks access. Messages and searches, including scheduled runs, can incur charges on paid accounts.
+
+**Using Groq and Tavily on their free tiers**
+
+1. Select **Groq + Tavily**, choose GPT-OSS 20B or 120B and enter a [Groq API key](https://console.groq.com/keys). Groq alone supports career chat and résumé feedback.
+2. For job discovery, enter a [Tavily API key](https://app.tavily.com/) and click **Save connection**. You can also use **Add Tavily key** from Job search later. Leave a saved key's field blank to keep it when updating the other key. Saving a key clears chat and pauses the schedule. Switching providers removes the previous keys.
+3. Enter your search criteria and select **Search and save**. Each manual or scheduled run sends the title and location to [Tavily Basic Search](https://docs.tavily.com/documentation/api-credits) once. Groq receives the matching snippets and search criteria, including preferences. JobJourney uses the links returned by Tavily. Chat and résumé text stay out of search requests.
+
+Keep both accounts on their free tiers to avoid paid usage. Check [Groq rate limits](https://console.groq.com/docs/rate-limits) and [Tavily usage](https://app.tavily.com/) if requests fail. A shorter chat or résumé can help with token limits. There is no automatic retry or paid fallback.
+
+Choose a **Model** when connecting, or switch it in the Assistant toolbar. The toolbar saves your choice immediately for your membership in this workspace. Career chat, manual job searches and scheduled runs use the same model. Switching keeps your key, conversation and schedule intact. The list is curated for each provider. Access and pricing depend on your account, and picking a model makes no provider request.
+
+The **Server default** option follows the API server's setting. Restart the API after changing a default. Remove any override that still points to [the retired `gpt-5-mini`](https://developers.openai.com/api/docs/deprecations/).
+
+| Provider | Setting | Default | Required capability |
+| --- | --- | --- | --- |
+| OpenAI | `OPENAI_ASSISTANT_MODEL` | `gpt-5.4-mini` | [Web search](https://developers.openai.com/api/docs/guides/tools-web-search/) |
+| Anthropic | `ANTHROPIC_ASSISTANT_MODEL` | `claude-haiku-4-5` | [Web search](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool) |
+| Groq | `GROQ_ASSISTANT_MODEL` | `openai/gpt-oss-20b` | [Strict structured outputs](https://console.groq.com/docs/structured-outputs) and GPT-OSS reasoning options |
+
+If OpenAI reports that the organization has run out of credits, check [API billing](https://platform.openai.com/account/billing/overview) for the organization that issued your key. [ChatGPT subscriptions and API usage are billed separately](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform). Once the balance is restored, retry with the same key.
+
+- **Job search** sends your title, location and preferences to the provider. **Search and save** saves the plan and imports up to 10 matches as **Interested** in your shared workspace. JobJourney checks posting links against provider search sources and skips previously tracked links or matching company, role and location combinations, including archived jobs. Check the source before applying. Listings can be outdated or inaccurate. The assistant never submits applications.
+- **Automatic search** is off by default. Select days, a local time and a time zone, then choose **Save settings**. Keep the API running. It checks schedules every minute and can catch up later that same day if restarted. A scheduled search is attempted once per selected date. Failed runs appear in **Latest search**. A manual search after the scheduled time counts toward that day's run if still due.
+- **Career chat** offers résumé feedback, interview practice and career suggestions. When you send, the provider receives your question, up to five prior exchanges, any pasted résumé and the selected job's title, company, location and description. Remove sensitive details first. JobJourney keeps the conversation in tab memory and does not send it or the résumé in job searches. The provider's own data policies apply.
+- To pause searches, turn off **Automatic search** and save. Use the provider menu to replace the key or disconnect. Replacing a key pauses the schedule. Disconnecting removes the saved key and plan while keeping jobs already added.
+
+## Smart Inbox
+
+Open **Smart Inbox** on desktop or **More → Smart Inbox** on mobile. Choose **Paste email** for a single message, or connect a mailbox to check for job updates while the API is running. The paste option works without a provider account, OAuth credentials or an AI subscription.
+
+**Review** shows suggestions for applications, coding challenges, interviews, offers, rejections and recruiter outreach. Check the proposed match, status and date. Use **Edit** to correct a match or **Review details** to choose an existing job or create one. Add the interview time or coding challenge deadline to create a round visible on the calendar. A blank time changes the stage only. The parser recognizes English phrases and some dates with explicit time zones. Short previews can omit details. Confirm dates against the original message.
+
+**History** lets you restore a dismissal or undo an accepted change. Undo protects later edits and will not remove a new job with linked events. Notifications already sent to other members cannot be recalled.
+
+### Enable mailbox sync
+
+1. In `jobjourney-api`, run `npx prisma migrate deploy`, `npx prisma generate` and `npm run assistant:setup`. The last command creates the server's encryption key if needed. Preserve that key across releases. No AI provider is required.
+2. Set `FRONTEND_URL` in the API environment to the browser-facing dashboard origin. Use that exact origin with a trailing slash as the registered web redirect URI, for example `http://localhost:3000/` in development or `https://jobs.example.com/` for a hosted installation. Keep the provider authorization return on the same origin and browser tab. Avoid recording callback query strings in access logs.
+3. Configure either or both providers in the API's private environment. Restart the API after making changes. Never put client secrets into frontend or extension builds.
+
+| Mailbox | App registration | Server variables |
+| --- | --- | --- |
+| Gmail | Enable the Gmail API and configure a [Google web OAuth client](https://developers.google.com/identity/protocols/oauth2/web-server) with the read-only Gmail scope. Add test users during development. | `INBOX_GOOGLE_CLIENT_ID`, `INBOX_GOOGLE_CLIENT_SECRET` |
+| Outlook | Register a [Microsoft web application](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow) supporting work, school and personal accounts. Use delegated `Mail.Read` and `offline_access`. | `INBOX_MICROSOFT_CLIENT_ID`, `INBOX_MICROSOFT_CLIENT_SECRET` |
+
+Google's [redirect URI rules](https://developers.google.com/identity/protocols/oauth2/web-server#uri-validation) require a qualifying HTTPS hostname outside localhost. A LAN-only `.local` name cannot be registered for Gmail. Review [Google's restricted scope requirements](https://developers.google.com/workspace/gmail/api/auth/scopes) before offering Gmail access publicly.
+
+### What gets stored
+
+Each workspace membership supports one Gmail and one Outlook connection. Consent is read-only and separate from JobJourney sign-in. The API uses encrypted refresh tokens to check the last seven days on first sync, then checks for new inbox mail about every 15 minutes. Large backlogs continue a page at a time. **Sync now** checks manually. Gmail uses a [filtered message search](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list). Outlook reads [inbox message previews](https://learn.microsoft.com/en-us/graph/api/resources/message) in the time window and filters them on the server.
+
+The API evaluates subjects, sender headers and short previews locally. It stores matching subjects, suggested job fields, timestamps, hashed message IDs, decisions and data needed to undo changes. It does not save full email bodies or attachments, send mail to AI, mark messages as read or write to a mailbox. The review queue is private to the member. Accepted changes use normal workspace visibility, analytics and notifications.
+
+**Disconnect** removes that provider's local token, suggestions and undo history. **Clear pasted emails** removes manually pasted suggestions and their history. Both keep accepted applications. To withdraw the provider's access grant too, remove the app in your Google or Microsoft account settings. Removing workspace membership deletes the linked connections and review history.
+
 ## Running Tests
 
 ### Unit & Integration Tests (Backend)
@@ -229,8 +296,39 @@ npm start
 - Search and filter applications
 - Dark/light theme
 - Multi-tenant architecture
+- Live one-to-one messages with typing, presence, read receipts and searchable conversations
 - Rate limiting for API protection
 - Opt-in daily email report: applications, rejections and pace for the day before
+
+## Live chat on a self-hosted server
+
+Install the locked dependencies in both apps and deploy the API and frontend together.
+Socket.IO shares the API's port at `/api/socket.io/`. Set `VITE_API_BASE_URL` to the API
+origin when building the frontend and include the frontend origin in `CORS_ORIGINS`.
+One Node.js process handles all connections. No separate chat service or database
+migration is required.
+
+The example Caddyfile already forwards this path. If you use Nginx, add a location
+inside the existing HTTPS server alongside the usual `/api/` location. Keep the
+original request path and adjust the upstream port if needed.
+
+```nginx
+location /api/socket.io/ {
+    proxy_pass http://127.0.0.1:4000;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_read_timeout 75s;
+    proxy_buffering off;
+}
+```
+
+Socket.IO can also use HTTP long polling. If the live connection is unavailable,
+the inbox periodically refreshes from the API while the tab is visible.
+Messages are stored in PostgreSQL. Typing and online status are temporary.
+Online status is shared within the workspace. Messages and read receipts go only
+to conversation participants.
 
 ## Web push notifications on a self-hosted server
 

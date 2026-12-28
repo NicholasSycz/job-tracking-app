@@ -1,4 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 
 const uniqueEmail = () => `test${Date.now()}@example.com`;
 
@@ -24,6 +25,55 @@ async function openNewModal(page: Page, company: string, role: string) {
 test.describe('Applications', () => {
   test.beforeEach(async ({ page }) => {
     await signUp(page);
+  });
+
+  test('imports valid rows and exports their interviews, pay, reminders and stage dates', async ({ page }) => {
+    const job = {
+      company: 'Round Trip', role: 'Engineer', status: 'OFFER', dateApplied: '2025-01-01',
+      salary: 'Negotiated', salaryMin: 5600, salaryMax: 7300, salaryCurrency: 'EUR', salaryPeriod: 'MONTHLY',
+      recruitingService: 'Agency', externalJobId: 'advert-456', source: 'referral',
+      followUpDate: '2031-04-01T12:00:00.000Z', reminderEnabled: true, interviewReminderEnabled: false,
+      interviews: [
+        { id: 'one', scheduledAt: '2025-01-02T13:00:00.000Z', type: 'coding_challenge', notes: 'Passed all cases', outcome: 'PASSED' },
+        { id: 'two', scheduledAt: '2025-01-06T10:00:00.000Z', type: 'final', notes: 'Final round', outcome: 'PASSED' },
+      ],
+      stagesReached: { APPLIED: '2025-01-01T00:00:00.000Z', OFFER: '2025-01-07T00:00:00.000Z' },
+    };
+    await page.getByRole('button', { name: 'Applications', exact: true }).click();
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
+    const file = page.locator('input[type=file][accept*="json"]');
+    await file.setInputFiles({
+      name: 'data.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify([null, { ...job, dateApplied: '2025-02-30' }, { ...job, createdByUserId: 'ignore' }])),
+    });
+    await expect(page.getByText('1 valid, 2 errors')).toBeVisible();
+    const request = page.waitForRequest(req => req.url().endsWith('/applications/bulk') && req.method() === 'POST');
+    await page.getByRole('button', { name: 'Import 1 Application' }).click();
+    expect((await request).postDataJSON()).toEqual({ applications: [job] });
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.goto('/?view=applications');
+    await expect(page.getByText('Round Trip', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export as JSON' }).click();
+    const exported = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+    expect(exported).toMatchObject([job]);
+    expect(exported[0]).not.toHaveProperty('createdByUserId');
+  });
+
+  test.describe('Local dates', () => {
+    test.use({ timezoneId: 'America/Los_Angeles' });
+    test('keeps a custom follow-up on the selected local day', async ({ page }) => {
+      await openNewModal(page, 'Local Dates', 'Dev');
+      await page.getByLabel('Enable follow-up reminder').check();
+      await page.getByLabel('Follow-up date').fill('2035-07-10');
+      await expect(page.getByText(/Reminder set for .*Jul 10/)).toBeVisible();
+      await page.getByRole('button', { name: 'Save Details' }).click();
+      await expect(page.getByText('Application Added')).toBeVisible();
+      await page.goto('/?view=applications');
+      await page.getByRole('button', { name: 'Edit Dev at Local Dates' }).click();
+      await expect(page.getByLabel('Follow-up date')).toHaveValue('2035-07-10');
+    });
   });
 
   test.describe('Create Application', () => {
@@ -258,6 +308,24 @@ test.describe('Applications', () => {
   });
 
   test.describe('Dashboard Stats', () => {
+    test('lets you replace the monthly target and only save a valid whole number', async ({ page }) => {
+      await page.locator('aside').getByRole('button', { name: 'Settings', exact: true }).click();
+      const target = page.getByRole('spinbutton', { name: 'Target Applications' });
+      const update = page.getByRole('button', { name: 'Update Goal' });
+      await expect(target).toHaveValue('25');
+      await target.clear();
+      await expect(target).toHaveValue('');
+      await expect(update).toBeDisabled();
+      await target.fill('15.7');
+      await expect(update).toBeDisabled();
+      await target.fill('45');
+      await update.click();
+      await expect(page.getByText('Goal Updated', { exact: true })).toBeVisible();
+      await page.reload();
+      await page.locator('aside').getByRole('button', { name: 'Settings', exact: true }).click();
+      await expect(target).toHaveValue('45');
+    });
+
     test('should update stats when applications are added', async ({ page }) => {
       await expect(page.getByText('0 / 25')).toBeVisible();
 
