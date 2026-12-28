@@ -187,6 +187,12 @@ If OpenAI reports that the organization has run out of credits, check [API billi
 - **Career chat** offers résumé feedback, interview practice and career suggestions. When you send, the provider receives your question, up to five prior exchanges, any pasted résumé and the selected job's title, company, location and description. Remove sensitive details first. JobJourney keeps the conversation in tab memory and does not send it or the résumé in job searches. The provider's own data policies apply.
 - To pause searches, turn off **Automatic search** and save. Use the provider menu to replace the key or disconnect. Replacing a key pauses the schedule. Disconnecting removes the saved key and plan while keeping jobs already added.
 
+## Local AI integrations
+
+Connect a compatible local MCP client under **Settings → Integrations**. A scoped credential can read your own current and archived jobs and optionally propose new opportunities. Review the proposals in JobJourney before saving selected jobs as **Interested**. The same review flow accepts JSON when no MCP client is available.
+
+See [local assistant setup, privacy, tools, testing and LAN deployment](jobjourney-mcp/README.md).
+
 ## Smart Inbox
 
 Open **Smart Inbox** on desktop or **More → Smart Inbox** on mobile. Choose **Paste email** for a single message, or connect a mailbox to check for job updates while the API is running. The paste option works without a provider account, OAuth credentials or an AI subscription.

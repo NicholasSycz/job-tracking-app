@@ -335,6 +335,7 @@ const AppSession: React.FC<{ onSessionEnd: () => void }> = ({ onSessionEnd }) =>
         onClose={closeModal}
         onSave={handleSaveApplication}
         editingJob={editingJob}
+        currentUserId={user.id}
         isSaving={isSaving || isSavingSource}
         jobSources={userSettings?.jobSources ?? null}
         recruitingServices={userSettings?.recruitingServices ?? null}

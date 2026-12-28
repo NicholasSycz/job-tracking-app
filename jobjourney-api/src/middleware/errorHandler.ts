@@ -18,7 +18,7 @@ export function errorHandler(
       requestId: requestId ?? 'unknown',
       code: err.code,
       statusCode: err.statusCode,
-      path: req.originalUrl || req.url,
+      path: (req.originalUrl || req.url).split("?")[0],
       method: req.method,
     });
   } else {
@@ -26,7 +26,7 @@ export function errorHandler(
     console.error(`[${requestId}] Unexpected error:`, err);
     fileLogger.error(`Unexpected error: ${err.message}`, {
       requestId: requestId ?? 'unknown',
-      path: req.originalUrl || req.url,
+      path: (req.originalUrl || req.url).split("?")[0],
       method: req.method,
       stack: err.stack,
     });

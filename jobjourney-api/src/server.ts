@@ -4,6 +4,7 @@ import cors from "cors";
 import path from "path";
 
 import authRoutes from "./routes/auth";
+import integrationRoutes from "./routes/integrations";
 import inboxRoutes, { inboxBody } from "./routes/inbox";
 import { startInboxWorker } from "./services/inbox/sync";
 import applicationRoutes, { importBody } from "./routes/applications";
@@ -54,6 +55,7 @@ app.use(
   })
 );
 
+app.use("/api", integrationRoutes);
 app.use("/api/tenants/:tenantId/assistant", assistantBody);
 app.use("/api/tenants/:tenantId/inbox", inboxBody);
 app.post("/api/tenants/:tenantId/applications/bulk", ...importBody);

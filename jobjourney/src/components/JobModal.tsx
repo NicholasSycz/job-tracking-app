@@ -11,11 +11,14 @@ import InterviewRoundsEditor from './job/InterviewRoundsEditor';
 import SalaryInput, { SalaryDraft, salaryDraftError } from './job/SalaryInput';
 import { defaultCurrency, formatSalary, parseAmountInput, rememberCurrency } from '../utils/salary';
 
+const PrivateResearch = React.lazy(() => import('./settings/OpportunityReview').then(module => ({ default: module.PrivateResearch })));
+
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   onSave: (job: JobApplication | JobApplicationCreateInput) => Promise<void>;
   editingJob?: JobApplication;
+  currentUserId: string;
   isSaving?: boolean;
   jobSources?: { value: string; label: string }[] | null;
   recruitingServices?: string[] | null;
@@ -23,18 +26,18 @@ interface Props {
 }
 
 function salaryDraftFor(job?: JobApplication): SalaryDraft {
-  if (job?.salaryMin != null && job.salaryCurrency) {
+  if (job?.salaryMin != null && job.salaryCurrency && job.salaryPeriod) {
     return {
       minText: job.salaryMin.toLocaleString(),
       maxText: job.salaryMax != null ? job.salaryMax.toLocaleString() : '',
       currency: job.salaryCurrency,
-      period: job.salaryPeriod ?? 'YEARLY',
+      period: job.salaryPeriod,
     };
   }
   return { minText: '', maxText: '', currency: defaultCurrency(), period: 'YEARLY' };
 }
 
-const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSaving = false, jobSources, recruitingServices, interviewTypes }) => {
+const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, currentUserId, isSaving = false, jobSources, recruitingServices, interviewTypes }) => {
   const resolvedSources = jobSources ?? DEFAULT_JOB_SOURCES;
   const resolvedServices = recruitingServices ?? DEFAULT_RECRUITING_SERVICES;
   const resolvedInterviewTypes = resolveInterviewTypes(interviewTypes);
@@ -117,8 +120,7 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
   const storedSource = resolvedSources.find(s => s.value === editingJob?.source)
     ?? DEFAULT_JOB_SOURCES.find(s => s.value === editingJob?.source);
 
-  // Structured fields are always sent so the server doesn't re-parse the text.
-  // The text is kept as originally written unless the salary was edited.
+  // Preserve the original listing when editing unrelated fields.
   const salaryPayload = () => {
     const min = parseAmountInput(salaryDraft.minText);
     const max = parseAmountInput(salaryDraft.maxText);
@@ -129,6 +131,8 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
       salaryPeriod: salaryDraft.period,
     };
     const edited = JSON.stringify(salaryDraft) !== JSON.stringify(initialSalaryDraft);
+    // Omit unchanged pay on edits. A partial listing must not acquire a default period or currency.
+    if (editingJob && !edited) return { salary: undefined, salaryMin: undefined, salaryCurrency: undefined };
     const salary = !edited
       ? (editingJob?.salary ?? '')
       : structured.salaryMin != null ? formatSalary(structured, false)! : '';
@@ -144,7 +148,7 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
       ? editingJob?.source
       : findJobSource(resolvedSources, typed)?.value ?? typed;
     const salaryFields = salaryPayload();
-    if (salaryFields.salaryMin != null) rememberCurrency(salaryFields.salaryCurrency);
+    if (salaryFields.salaryMin != null && salaryFields.salaryCurrency) rememberCurrency(salaryFields.salaryCurrency);
 
     // Drop empty rounds (no date), normalize dates to ISO, ensure each has an id.
     const cleanInterviews: InterviewRound[] = (formData.interviews ?? [])
@@ -325,7 +329,8 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
             <SalaryInput
               value={salaryDraft}
               onChange={patch => setSalaryDraft(d => ({ ...d, ...patch }))}
-              originalText={editingJob?.salaryMin == null ? editingJob?.salary : undefined}
+              originalText={editingJob && !initialSalaryDraft.minText
+                ? editingJob.salary || formatSalary(editingJob, false) || undefined : undefined}
             />
           </div>
 
@@ -366,6 +371,10 @@ const JobModal: React.FC<Props> = ({ isOpen, onClose, onSave, editingJob, isSavi
               />
             </div>
           </div>
+
+          {editingJob?.createdByUserId === currentUserId && <React.Suspense fallback={null}>
+            <PrivateResearch key={editingJob.id} jobId={editingJob.id} />
+          </React.Suspense>}
 
           {/* Follow-up Reminder */}
           <div className="space-y-4 p-4 bg-amber-50/50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800/50 rounded-2xl">
