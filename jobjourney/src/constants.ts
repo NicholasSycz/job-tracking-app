@@ -1,5 +1,7 @@
 export const DEFAULT_JOB_SOURCES: { value: string; label: string }[] = [
   { value: 'other',          label: 'Other' },
+  { value: 'ai_assistant', label: 'AI Assistant' },
+  { value: 'email', label: 'Email' },
   { value: 'linkedin',       label: 'LinkedIn' },
   { value: 'indeed',         label: 'Indeed' },
   { value: 'ycombinator',    label: 'YCombinator' },

@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { Layers } from 'lucide-react';
 
-import { JobApplication, ApplicationStatus } from '../../types';
+import { JobApplication, ApplicationStatus, UserSettings } from '../../types';
 import { DEFAULT_JOB_SOURCES } from '../../constants';
 import { hasCodingChallenge, hasInterview, hasReachedStatus } from '../../utils/interview';
 import { useChartTheme } from './chartTheme';
@@ -16,11 +16,18 @@ const SOURCE_LABELS: Record<string, string> = {
   glassdoor: 'Glassdoor',
 };
 
-const SourceAttributionCard: React.FC<{ applications: JobApplication[] }> = ({ applications }) => {
+interface Props {
+  applications: JobApplication[];
+  jobSources?: UserSettings['jobSources'];
+}
+
+const SourceAttributionCard: React.FC<Props> = ({ applications, jobSources }) => {
   const { axisStyle, gridColor, tooltipStyle, tooltipCursorFill } = useChartTheme();
 
   const sourceData = useMemo(() => {
-    const sources: Record<string, { apps: number; challenges: number; interviews: number; offers: number }> = {};
+    const labels = new Map(Object.entries(SOURCE_LABELS));
+    jobSources?.forEach(({ value, label }) => labels.set(value, label));
+    const sources: Record<string, { apps: number; challenges: number; interviews: number; offers: number }> = Object.create(null);
     applications.forEach(app => {
       const src = app.source || 'other';
       if (!sources[src]) sources[src] = { apps: 0, challenges: 0, interviews: 0, offers: 0 };
@@ -31,14 +38,14 @@ const SourceAttributionCard: React.FC<{ applications: JobApplication[] }> = ({ a
     });
     return Object.entries(sources)
       .map(([key, v]) => ({
-        name: SOURCE_LABELS[key] ?? key,
+        name: labels.get(key) ?? key,
         Applications: v.apps,
         Challenges: v.challenges,
         Interviews: v.interviews,
         Offers: v.offers,
       }))
       .sort((a, b) => b.Applications - a.Applications);
-  }, [applications]);
+  }, [applications, jobSources]);
 
   if (sourceData.length === 0) return null;
 

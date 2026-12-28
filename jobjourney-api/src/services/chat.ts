@@ -21,6 +21,7 @@ interface ChatMessage {
 }
 
 interface ChatEvents {
+  "assistant:finished": () => void;
   message: (message: ChatMessage) => void;
   conversation: (id: string) => void;
   read: (data: { conversationId: string; userId: string; lastReadAt: string }) => void;

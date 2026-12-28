@@ -1,5 +1,6 @@
 import { JobApplication } from '../types';
 import { getInterviews } from './interview';
+import { localDay } from './date';
 import { DEFAULT_INTERVIEW_TYPES } from '../constants';
 
 /** Human-readable one-cell summary of an application's interview rounds. */
@@ -9,7 +10,7 @@ function summarizeInterviews(app: JobApplication): string {
       const typeLabel = r.type
         ? (DEFAULT_INTERVIEW_TYPES.find((t) => t.value === r.type)?.label ?? r.type)
         : 'Interview';
-      const date = new Date(r.scheduledAt).toISOString().split('T')[0];
+      const date = localDay(new Date(r.scheduledAt));
       const outcome = r.outcome ? ` (${r.outcome})` : '';
       return `${typeLabel} ${date}${outcome}`;
     })
@@ -83,6 +84,11 @@ export function exportToJSON(applications: JobApplication[]): void {
     salaryPeriod: app.salaryPeriod || null,
     source: app.source || null,
     recruitingService: app.recruitingService || null,
+    externalJobId: app.externalJobId,
+    followUpDate: app.followUpDate,
+    reminderEnabled: app.reminderEnabled,
+    interviewReminderEnabled: app.interviewReminderEnabled,
+    stagesReached: app.stagesReached,
     description: app.description || null,
     link: app.link || null,
     notes: app.notes || null,
@@ -97,8 +103,9 @@ export function exportToJSON(applications: JobApplication[]): void {
  * Escape a field for CSV format
  */
 function escapeCSVField(field: string): string {
-  // If the field contains a comma, newline, or quote, wrap it in quotes
-  if (field.includes(',') || field.includes('\n') || field.includes('"')) {
+  // Spreadsheet programs can interpret pasted job descriptions as formulas.
+  if (/^\s*[=+@-]/.test(field)) field = "'" + field;
+  if (/[,\r\n"]/.test(field)) {
     // Escape existing quotes by doubling them
     const escaped = field.replace(/"/g, '""');
     return `"${escaped}"`;

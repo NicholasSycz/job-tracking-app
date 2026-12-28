@@ -175,7 +175,8 @@ describe("Performance", () => {
         request(app)
           .patch(`/api/tenants/${tenantId}/applications/bulk`)
           .set("Authorization", `Bearer ${token}`)
-          .send({ ids, status: "REJECTED" })
+          // None of the seeded jobs have this status. Exercise all 200 writes.
+          .send({ ids, status: "CODING_CHALLENGE" })
       );
       expect(res.status).toBe(200);
       expect(res.body.updated).toBe(200);

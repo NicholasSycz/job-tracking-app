@@ -1,6 +1,21 @@
 import React, { useState, useRef } from 'react';
 import { X, Upload, FileJson, AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
-import { JobApplication, ApplicationStatus, InterviewOutcome } from '../types';
+import { JobApplication, ApplicationStatus } from '../types';
+import { localDay } from '../utils/date';
+
+// Never copy account, database or ownership fields from an uploaded file.
+const importFields = [
+  'description', 'location', 'salary', 'salaryMin', 'salaryMax', 'salaryCurrency', 'salaryPeriod',
+  'link', 'notes', 'source', 'recruitingService', 'externalJobId', 'stagesReached',
+  'interviews', 'interviewDate', 'interviewOutcome', 'interviewNotes',
+  'followUpDate', 'reminderEnabled', 'interviewReminderEnabled',
+] satisfies (keyof JobApplication)[];
+
+function validDate(value: unknown): boolean {
+  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) return false;
+  const day = value.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+  return !!day && Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;
+}
 
 interface Props {
   isOpen: boolean;
@@ -19,12 +34,13 @@ const BulkImportModal: React.FC<Props> = ({ isOpen, onClose, onImport }) => {
   const [importResult, setImportResult] = useState<{ imported: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const currentRead = useRef(0);
 
   if (!isOpen) return null;
 
-  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleFileSelect = async (file?: File) => {
+    if (!file || isImporting) return;
+    const read = ++currentRead.current;
 
     setError(null);
     setPreview(null);
@@ -32,10 +48,11 @@ const BulkImportModal: React.FC<Props> = ({ isOpen, onClose, onImport }) => {
 
     try {
       const text = await file.text();
-      const data = JSON.parse(text);
+      if (read !== currentRead.current) return;
+      const data = JSON.parse(text.replace(/^\uFEFF/, ''));
 
       // Handle both array and object with applications property
-      const applications = Array.isArray(data) ? data : data.applications;
+      const applications = Array.isArray(data) ? data : data?.applications;
 
       if (!Array.isArray(applications)) {
         setError('JSON must be an array of applications or an object with an "applications" array');
@@ -58,52 +75,50 @@ const BulkImportModal: React.FC<Props> = ({ isOpen, onClose, onImport }) => {
 
       applications.forEach((app: Record<string, unknown>, index: number) => {
         const rowErrors: string[] = [];
+        if (!app || typeof app !== 'object' || Array.isArray(app)) {
+          errors.push(`Row ${index + 1}: expected an application object`);
+          return;
+        }
 
-        if (!app.company || typeof app.company !== 'string') {
+        if (typeof app.company !== 'string' || !app.company.trim()) {
           rowErrors.push('missing company');
         }
-        if (!app.role || typeof app.role !== 'string') {
+        if (typeof app.role !== 'string' || !app.role.trim()) {
           rowErrors.push('missing role');
         }
         if (app.status && !Object.values(ApplicationStatus).includes(app.status as ApplicationStatus)) {
-          rowErrors.push(`invalid status "${app.status}"`);
+          rowErrors.push('invalid status');
+        }
+        for (const key of ['dateApplied', 'interviewDate', 'followUpDate']) {
+          if (app[key] != null && app[key] !== '' && !validDate(app[key])) rowErrors.push(`invalid ${key}`);
+        }
+        if (app.interviews != null && (!Array.isArray(app.interviews) ||
+            app.interviews.some(round => !validDate(round?.scheduledAt)))) {
+          rowErrors.push('invalid interview rounds');
         }
 
         if (rowErrors.length > 0) {
           errors.push(`Row ${index + 1}: ${rowErrors.join(', ')}`);
         } else {
           valid.push({
-            company: app.company as string,
-            role: app.role as string,
+            ...Object.fromEntries(importFields.filter(key => app[key] != null).map(key => [key, app[key]])),
+            company: (app.company as string).trim(),
+            role: (app.role as string).trim(),
             status: (app.status as ApplicationStatus) || ApplicationStatus.INTERESTED,
-            dateApplied: app.dateApplied as string || new Date().toISOString().split('T')[0],
-            description: app.description as string || '',
-            location: app.location as string || '',
-            salary: app.salary as string,
-            link: app.link as string,
-            notes: app.notes as string,
-            source: app.source as JobApplication['source'],
-            recruitingService: app.recruitingService as string,
-            interviewDate: app.interviewDate as string,
-            interviewOutcome: app.interviewOutcome as InterviewOutcome,
-            interviewNotes: app.interviewNotes as string,
+            dateApplied: (app.dateApplied as string) || localDay(),
           });
         }
       });
 
       setPreview({ valid, errors });
     } catch (err) {
+      if (read !== currentRead.current) return;
       setError(err instanceof SyntaxError ? 'Invalid JSON format' : 'Failed to read file');
-    }
-
-    // Reset file input
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
     }
   };
 
   const handleImport = async () => {
-    if (!preview || preview.valid.length === 0) return;
+    if (isImporting || !preview || preview.valid.length === 0) return;
 
     setIsImporting(true);
     setError(null);
@@ -120,6 +135,8 @@ const BulkImportModal: React.FC<Props> = ({ isOpen, onClose, onImport }) => {
   };
 
   const handleClose = () => {
+    if (isImporting) return;
+    currentRead.current++;
     setPreview(null);
     setError(null);
     setImportResult(null);
@@ -128,18 +145,18 @@ const BulkImportModal: React.FC<Props> = ({ isOpen, onClose, onImport }) => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 dark:bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-300">
-      <div className="w-full max-w-2xl bg-white dark:bg-slate-950 rounded-2xl shadow-2xl border dark:border-slate-800 animate-in zoom-in-95 duration-300">
+      <div role="dialog" aria-modal="true" aria-label="Bulk Import Applications" className="flex flex-col max-h-[90dvh] w-full max-w-2xl bg-white dark:bg-slate-950 rounded-2xl shadow-2xl border dark:border-slate-800 animate-in zoom-in-95 duration-300">
         <div className="flex justify-between items-center p-6 border-b border-slate-100 dark:border-slate-800">
           <h2 className="text-xl font-bold text-slate-800 dark:text-white flex items-center gap-3">
             <FileJson className="text-emerald-600" size={24} />
             Bulk Import Applications
           </h2>
-          <button onClick={handleClose} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-900 rounded-full text-slate-400 transition-colors">
+          <button disabled={isImporting} aria-label="Close import" onClick={handleClose} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-900 rounded-full text-slate-400 transition-colors">
             <X size={20} />
           </button>
         </div>
 
-        <div className="p-6 space-y-6">
+        <div className="p-6 space-y-6 overflow-y-auto min-h-0">
           {/* Success Message */}
           {importResult && (
             <div className="flex items-center gap-3 p-4 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-xl">
@@ -161,9 +178,16 @@ const BulkImportModal: React.FC<Props> = ({ isOpen, onClose, onImport }) => {
           {/* File Upload */}
           {!importResult && (
             <div className="space-y-4">
-              <div
+              <button
+                type="button"
+                disabled={isImporting}
+                onDragOver={event => event.preventDefault()}
+                onDrop={event => {
+                  event.preventDefault();
+                  handleFileSelect(event.dataTransfer.files[0]);
+                }}
                 onClick={() => fileInputRef.current?.click()}
-                className="border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl p-8 text-center hover:border-emerald-400 dark:hover:border-emerald-600 transition-colors cursor-pointer group"
+                className="w-full border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl p-8 text-center hover:border-emerald-400 dark:hover:border-emerald-600 transition-colors cursor-pointer group"
               >
                 <Upload className="mx-auto mb-3 text-slate-400 group-hover:text-emerald-500 transition-colors" size={32} />
                 <p className="text-slate-600 dark:text-slate-400 mb-1">
@@ -172,14 +196,17 @@ const BulkImportModal: React.FC<Props> = ({ isOpen, onClose, onImport }) => {
                 <p className="text-xs text-slate-400 dark:text-slate-500">
                   JSON file (max 200 applications)
                 </p>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".json,application/json"
-                  onChange={handleFileSelect}
-                  className="hidden"
-                />
-              </div>
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={event => {
+                  handleFileSelect(event.target.files?.[0]);
+                  event.target.value = '';
+                }}
+                className="hidden"
+              />
 
               {/* JSON Format Help */}
               <details className="group">
@@ -289,6 +316,7 @@ Valid interviewOutcome values: PENDING, PASSED, FAILED, DECLINED`}
           ) : (
             <>
               <button
+                disabled={isImporting}
                 onClick={handleClose}
                 className="px-6 py-2.5 border border-slate-200 dark:border-slate-700 rounded-xl font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors"
               >

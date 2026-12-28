@@ -5,6 +5,8 @@ import {
   BarChart3,
   CalendarDays,
   MessageSquare,
+  Sparkles,
+  Inbox,
   Settings,
 } from "lucide-react";
 
@@ -26,14 +28,18 @@ const APPLICATIONS: NavItem = { view: "applications", icon: Briefcase, label: "A
 const ANALYTICS: NavItem = { view: "analytics", icon: BarChart3, label: "Analytics", shortLabel: "Stats" };
 const CALENDAR: NavItem = { view: "calendar", icon: CalendarDays, label: "Calendar", shortLabel: "Calendar" };
 const MESSAGES: NavItem = { view: "messages", icon: MessageSquare, label: "Messages", shortLabel: "Messages", showsUnreadBadge: true };
+const ASSISTANT: NavItem = { view: "assistant", icon: Sparkles, label: "Assistant", shortLabel: "Assistant" };
+const INBOX: NavItem = { view: "inbox", icon: Inbox, label: "Smart Inbox", shortLabel: "Inbox" };
 const SETTINGS: NavItem = { view: "settings", icon: Settings, label: "Settings", shortLabel: "Settings" };
 
 export const DESKTOP_NAV: NavItem[] = [
   DASHBOARD,
   APPLICATIONS,
+  INBOX,
   ANALYTICS,
   CALENDAR,
   MESSAGES,
+  ASSISTANT,
   SETTINGS,
 ];
 
@@ -46,6 +52,8 @@ export const MOBILE_NAV: NavItem[] = [
 ];
 
 export const MOBILE_MORE_NAV: NavItem[] = [
+  INBOX,
+  ASSISTANT,
   ANALYTICS,
   SETTINGS,
 ];

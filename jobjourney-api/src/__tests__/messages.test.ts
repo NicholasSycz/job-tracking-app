@@ -79,6 +79,31 @@ test("rejects invalid sessions and sockets for another workspace", async () => {
   }
 });
 
+test("simultaneous starts by both members create only one direct thread", async () => {
+  const start = (from: string, to: string) => request(app).post(base + "/conversations")
+    .set(auth(from)).send({ recipientUserId: to });
+  const requests = await Promise.all([start("a", "c"), start("c", "a"), start("c", "a"), start("a", "c")]);
+  expect(requests.map(r => r.status).sort()).toEqual([200, 200, 200, 201]);
+  expect(new Set(requests.map(r => r.body.id)).size).toBe(1);
+});
+
+test("messages after a read receipt stay unread even when the clock repeats", async () => {
+  const createdAt = new Date(Date.now() + 60000);
+  const previous = await prisma.message.create({ data: { body: "Earlier", senderId: "a", conversationId, createdAt } });
+  await prisma.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: createdAt } });
+  await request(app).post(thread() + "/read").set(auth("b")).send({ messageId: previous.id }).expect(200);
+  const sent = await request(app).post(messages()).set(auth("a")).send({ body: "Later" }).expect(201);
+  expect(Date.parse(sent.body.createdAt)).toBeGreaterThan(createdAt.getTime());
+  await request(app).get(base + "/messages/unread-count").set(auth("b")).expect(200, { count: 1 });
+});
+
+test("removed members retain no live access and their old thread rejects new messages", async () => {
+  await request(app).delete(base + "/members/b").set(auth("a")).expect(204);
+  await request(app).post(messages()).set(auth("a")).send({ body: "Are you still there?" }).expect(403);
+  await request(app).get(messages()).set(auth("b")).expect(403);
+  expect(await prisma.message.count()).toBe(0);
+});
+
 test("a second tab stays online and polling clients recover the latest messages on reconnect", async () => {
   const a = client("a");
   const b = client("b", tenantId, "polling");

@@ -15,6 +15,7 @@ import {
   NotificationPreferences,
   WebPushConfig,
   DailyReportSettings,
+  AssistantProvider, AssistantStatus, AssistantTurn, SearchPlan,
 } from "../types";
 import { API_BASE_URL, API_URL } from "../config";
 
@@ -57,7 +58,7 @@ function getTenantId(): string {
 }
 
 // Resolved at call time so a missing tenant still throws before the request.
-function tenantUrl(suffix: string): string {
+export function tenantUrl(suffix: string): string {
   return `${API_URL}/tenants/${getTenantId()}${suffix}`;
 }
 
@@ -95,7 +96,7 @@ interface RequestOptions {
   fallback: string;
 }
 
-async function request<T>(
+export async function request<T>(
   url: string,
   { method = "GET", body, fallback }: RequestOptions
 ): Promise<T> {
@@ -348,6 +349,37 @@ export const apiService = {
       method: "POST",
       body: { token },
       fallback: "Failed to accept invite",
+    });
+  },
+
+  // Private career assistant
+  assistantStatus(): Promise<AssistantStatus> {
+    return request(tenantUrl("/assistant"), { fallback: "Could not load Assistant." });
+  },
+  connectAssistant(connection: {
+    provider: AssistantProvider; apiKey?: string; connectionId: string | null; model?: string; tavilyApiKey?: string;
+  }): Promise<AssistantStatus> {
+    return request(tenantUrl("/assistant/connection"), {
+      method: "PUT", body: connection, fallback: "Could not save your connection.",
+    });
+  },
+  changeAssistantModel(model: string, { connectionId, planVersion, model: expectedModel }: AssistantStatus): Promise<AssistantStatus> {
+    return request(tenantUrl("/assistant/model"), {
+      method: "PUT", body: { model, connectionId, planVersion, expectedModel }, fallback: "Could not save your model.",
+    });
+  },
+  disconnectAssistant(connectionId: string | null): Promise<AssistantStatus> {
+    return request(tenantUrl("/assistant/connection"), { method: "DELETE", body: { connectionId }, fallback: "Could not disconnect." });
+  },
+  saveSearchPlan(plan: SearchPlan, { connectionId, planVersion, model }: AssistantStatus): Promise<AssistantStatus> {
+    return request(tenantUrl("/assistant/settings"), { method: "PUT", body: { ...plan, connectionId, planVersion, expectedModel: model }, fallback: "Could not save search settings." });
+  },
+  searchJobs({ connectionId, planVersion, model }: AssistantStatus): Promise<NonNullable<AssistantStatus['lastResults']>> {
+    return request(tenantUrl("/assistant/search"), { method: "POST", body: { connectionId, planVersion, expectedModel: model }, fallback: "Could not search for jobs." });
+  },
+  askAssistant(messages: AssistantTurn[], resume: string, jobId: string, { connectionId, model }: AssistantStatus): Promise<{ answer: string }> {
+    return request(tenantUrl("/assistant/chat"), {
+      method: "POST", body: { messages, resume, jobId, connectionId, expectedModel: model }, fallback: "The assistant could not answer.",
     });
   },
 

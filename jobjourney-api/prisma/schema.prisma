@@ -124,8 +124,82 @@ model TenantUser {
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
   user   User   @relation(fields: [userId], references: [id])
+  assistant Assistant?
+  inboxAccounts InboxAccount[]
+  inboxSuggestions InboxSuggestion[]
 
   @@unique([tenantId, userId])
+}
+
+// Mailboxes and review history are private to one person in one workspace.
+model InboxAccount {
+  id            String @id @default(uuid())
+  membershipId  String
+  membership    TenantUser @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  provider      String
+  credential    String?
+  stateHash     String?
+  verifier      String?
+  expiresAt     DateTime?
+  lastSyncAt    DateTime?
+  nextSyncAt    DateTime?
+  lastError     String?
+  runId         String?
+  cursor        String?
+  windowEnd     DateTime?
+
+  @@unique([membershipId, provider])
+  @@index([nextSyncAt])
+}
+
+model InboxSuggestion {
+  id           String @id @default(uuid())
+  membershipId String
+  membership   TenantUser @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  provider     String
+  fingerprint  String
+  subject      String
+  receivedAt   DateTime
+  company      String
+  role         String
+  jobId        String?
+  status       ApplicationStatus
+  scheduledAt  DateTime?
+  decision     String @default("pending")
+  undo         Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([membershipId, provider, fingerprint])
+  @@index([membershipId, decision, receivedAt])
+}
+
+// Deleting workspace membership also removes the credential and schedule.
+model Assistant {
+  membershipId String     @id
+  membership   TenantUser @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  provider     String
+  model        String?
+  credential   String?
+  tavilyCredential String?
+  role         String     @default("")
+  location     String     @default("")
+  preferences  String     @default("")
+  maxResults   Int        @default(5)
+  enabled      Boolean    @default(false)
+  days         Int[]      @default([1, 2, 3, 4, 5])
+  minute       Int        @default(540)
+  timeZone     String     @default("UTC")
+  scheduleStartsOn String?
+  scheduledDay String?
+  leaseUntil   DateTime?
+  runId        String?
+  lastRunAt    DateTime?
+  lastError    String?
+  lastResults  Json?
+  updatedAt    DateTime   @updatedAt
+
+  @@index([enabled])
 }
 
 enum TenantRole {

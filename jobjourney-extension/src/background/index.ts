@@ -1,6 +1,6 @@
 import { ALARM_NAMES, ALARM_INTERVALS, APPLICATIONS_URL } from '../shared/constants';
 import { getAccount, setAccount, disconnect, getSettings, setSettings } from '../shared/storage';
-import { connect, saveJob, listJobs, updateJob, remindersApi } from './api';
+import { connect, saveJob, listJobs, updateJob, remindersApi, isCurrentAccount } from './api';
 import { ApplicationStatus, type Message, type ExtensionSettings, type CreateJobRequest } from '../shared/types';
 
 chrome.runtime.onInstalled.addListener(async () => {
@@ -19,13 +19,18 @@ chrome.alarms.onAlarm.addListener(async alarm => {
   // Poll only an already-open dashboard. Never open tabs for background tasks.
   try {
     for (const item of await remindersApi.getPending(account)) {
-      await chrome.notifications.create('reminder-' + item.id, {
-        type: 'basic', iconUrl: chrome.runtime.getURL('icons/jobjourney.png'),
-        title: 'Follow-up reminder', message: 'Follow up on ' + item.role + ' at ' + item.company,
-        buttons: [{ title: 'Open JobJourney' }, { title: 'Snooze 1 day' }],
-        priority: 2, requireInteraction: true,
-      });
-      await remindersApi.markSent(account, item.id);
+      if (!await isCurrentAccount(account)) return;
+      try {
+        await chrome.notifications.create('reminder-' + item.id, {
+          type: 'basic', iconUrl: chrome.runtime.getURL('icons/jobjourney.png'),
+          title: 'Follow-up reminder', message: 'Follow up on ' + item.role + ' at ' + item.company,
+          buttons: [{ title: 'Open JobJourney' }, { title: 'Snooze 1 day' }],
+          priority: 2, requireInteraction: true,
+        });
+        await remindersApi.markSent(account, item.id);
+      } catch {
+        // A deleted or unavailable job must not prevent delivery of the remaining reminders.
+      }
     }
   } catch {
     // The browser may be offline or the dashboard closed. Retry on the next alarm.

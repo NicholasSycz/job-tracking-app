@@ -100,7 +100,37 @@ export interface MonthlyGoal {
   updatedAt: string;
 }
 
-export type ViewType = 'dashboard' | 'applications' | 'analytics' | 'calendar' | 'messages' | 'settings';
+export type ViewType = 'dashboard' | 'applications' | 'analytics' | 'calendar' | 'messages' | 'assistant' | 'inbox' | 'settings';
+
+export type AssistantProvider = 'openai' | 'anthropic' | 'groq';
+export type AssistantTurn = { role: 'user' | 'assistant'; content: string };
+export type AssistantConversation = { connectionId: string | null; turns: AssistantTurn[] };
+export interface SearchPlan {
+  role: string;
+  location: string;
+  preferences: string;
+  maxResults: number;
+  enabled: boolean;
+  days: number[];
+  minute: number;
+  timeZone: string;
+}
+
+export interface AssistantStatus {
+  ready: boolean;
+  connected: boolean;
+  tavilyConnected: boolean;
+  connectionId: string | null;
+  planVersion: string | null;
+  provider: AssistantProvider;
+  model: string;
+  modelOptions: Record<AssistantProvider, string[]>;
+  settings: SearchPlan | null;
+  running: boolean;
+  lastRunAt: string | null;
+  lastError: string | null;
+  lastResults: { added: Pick<JobApplication, 'id' | 'company' | 'role' | 'location' | 'link'>[]; skipped: number } | null;
+}
 
 export enum EventType {
   INTERVIEW = 'INTERVIEW',

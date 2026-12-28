@@ -15,7 +15,9 @@ interface Props {
   chat: ReturnType<typeof useChat>;
   draft: string;
   onDraft: (value: string) => void;
-  onSent: (value: string) => void;
+  outgoing?: { body: string; failed: boolean };
+  onSend: (id: string, body: string, retry: boolean) => Promise<Message | undefined>;
+  onDiscard: () => void;
   onBack: () => void;
   reload: (silent: boolean) => Promise<void>;
 }
@@ -33,7 +35,7 @@ function linkify(body: string) {
     index % 2 ? <a key={index} href={text} target="_blank" rel="noopener noreferrer">{text}</a> : text);
 }
 
-export default function MessageThread({ conversation, user, chat, draft, onDraft, onSent, onBack, reload }: Props) {
+export default function MessageThread({ conversation, user, chat, draft, onDraft, outgoing, onSend, onDiscard, onBack, reload }: Props) {
   const { id, otherLastReadAt } = conversation;
   const other = conversation.otherParticipants[0];
   const name = other?.name || other?.email || 'Unknown user';
@@ -41,8 +43,7 @@ export default function MessageThread({ conversation, user, chat, draft, onDraft
   const { showError, showSuccess } = useToast();
   const thread = useThread(conversation, user.id, chat, reload);
   const { messages, sendTyping } = thread;
-  const [sending, setSending] = useState(false);
-  const [sendFailed, setSendFailed] = useState(false);
+  const sending = outgoing && !outgoing.failed;
   const [actions, setActions] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Message | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -59,21 +60,13 @@ export default function MessageThread({ conversation, user, chat, draft, onDraft
     if (atEnd) thread.jump();
   }, [draft, thread.jump, thread.viewport]);
 
-  const send = async () => {
-    if (!draft.trim() || sending) return;
-    setSending(true);
-    setSendFailed(false);
+  const send = async (retry = false) => {
+    const body = retry ? outgoing?.body : draft.trim();
+    if (!body || sending || (outgoing && !retry)) return;
     sendTyping(false);
     input.current?.focus();
-    try {
-      const message = await apiService.sendMessage(id, draft.trim());
-      thread.apply(message);
-      onSent(draft);
-    } catch {
-      setSendFailed(true);
-    } finally {
-      setSending(false);
-    }
+    const message = await onSend(id, body, retry);
+    if (message) thread.apply(message);
   };
 
   const remove = async () => {
@@ -167,12 +160,15 @@ export default function MessageThread({ conversation, user, chat, draft, onDraft
         </button>}
       </div>
       <div className="chat-compose">
-        {sendFailed && <p role="alert">Message failed to send. <button onClick={send}>Retry</button></p>}
+        {outgoing?.failed && <p role="alert">
+          <span className="block truncate">Message failed to send · {outgoing.body}</span>
+          <button onClick={() => send(true)}>Retry</button>{' '}
+          <button onClick={onDiscard}>Discard</button>
+        </p>}
         <div className="flex items-end gap-2">
           <textarea ref={input} value={draft} rows={1} maxLength={5000} aria-label="Write a message"
             placeholder="Write a message..." onChange={e => {
               onDraft(e.target.value);
-              setSendFailed(false);
               sendTyping(!!e.target.value.trim());
             }}
             onBlur={() => sendTyping(false)}
@@ -182,7 +178,7 @@ export default function MessageThread({ conversation, user, chat, draft, onDraft
                 send();
               }
             }} />
-          <button className="chat-primary" aria-label="Send" onClick={send} disabled={sending || !draft.trim()}>
+          <button className="chat-primary" aria-label="Send" onClick={() => send()} disabled={!!outgoing || !draft.trim()}>
             {sending ? <Loader2 size={17} className="animate-spin" /> : <Send size={17} />}
             <span className="hidden sm:inline">Send</span>
           </button>

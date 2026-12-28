@@ -65,6 +65,47 @@ test.describe('Calendar', () => {
   });
 
   test.describe('Create Event', () => {
+    test('checks the time range and persists cleared fields after a reload', async ({ page }) => {
+      await page.getByRole('button', { name: 'New Opportunity' }).click();
+      await page.getByPlaceholder('Acme Corp').fill('Linked Inc');
+      await page.getByPlaceholder('Senior Engineer').fill('Developer');
+      await page.getByRole('button', { name: 'Save Details' }).click();
+      await expect(page.getByText('Application Added')).toBeVisible();
+      await goToCalendar(page);
+      const start = await calendarMonthDate(page, 9);
+      const end = await calendarMonthDate(page, 10);
+      await page.getByRole('button', { name: 'Add Event' }).click();
+      await page.getByPlaceholder(/e\.g\. Call with/i).fill('Planning meeting');
+      const save = page.getByRole('button', { name: 'Save Event' });
+      const notes = page.getByPlaceholder(/agenda|contact|prep/i);
+      const link = page.getByPlaceholder('Search company or role...');
+      await page.getByLabel('Start time').fill(start);
+      await page.getByLabel('End time').fill(start);
+      await expect(save).toBeDisabled();
+      await expect(page.getByText('End time must be after start time.')).toBeVisible();
+      await page.getByLabel('End time').fill(end);
+      await notes.fill('Previous details');
+      await link.fill('Linked');
+      await page.getByRole('button', { name: /Linked Inc.*Developer/ }).click();
+      await save.click();
+      const meeting = page.getByRole('button', { name: /Planning meeting/ });
+      await meeting.click();
+      await expect(link).toHaveValue(/Linked Inc/);
+      await expect(notes).toHaveValue('Previous details');
+      await expect(page.getByLabel('End time')).toHaveValue(end);
+      await page.getByLabel('End time').clear();
+      await notes.clear();
+      await link.clear();
+      await save.click();
+      await expect(save).toBeHidden();
+      await page.goto('/?view=calendar');
+      await meeting.click();
+      await expect(page.getByLabel('Start time')).toHaveValue(start);
+      await expect(page.getByLabel('End time')).toHaveValue('');
+      await expect(notes).toHaveValue('');
+      await expect(link).toHaveValue('');
+    });
+
     test('should create a recruiter call event', async ({ page }) => {
       await goToCalendar(page);
       await page.getByRole('button', { name: 'Add Event' }).click();

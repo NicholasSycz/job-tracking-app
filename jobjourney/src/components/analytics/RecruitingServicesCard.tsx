@@ -7,7 +7,7 @@ import AnalyticsCard from './AnalyticsCard';
 
 const RecruitingServicesCard: React.FC<{ applications: JobApplication[] }> = ({ applications }) => {
   const recruitingServiceData = useMemo(() => {
-    const services: Record<string, { apps: number; interviews: number; offers: number }> = {};
+    const services: Record<string, { apps: number; interviews: number; offers: number }> = Object.create(null);
     applications.forEach(app => {
       if (!app.recruitingService) return;
       const svc = app.recruitingService.trim();

@@ -28,6 +28,7 @@ export default function MessagesView({ currentUser, chat, search }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [outgoing, setOutgoing] = useState<Record<string, { body: string; failed: boolean } | undefined>>({});
   const [showNewModal, setShowNewModal] = useState(false);
   const listRequest = useRef(0);
   const fetching = useRef(false);
@@ -96,6 +97,20 @@ export default function MessagesView({ currentUser, chat, search }: Props) {
     if (query && window.matchMedia('(max-width: 767px)').matches) setSelectedId(null);
   }, [query]);
 
+  // An in-flight message belongs to its thread even when the user switches
+  // conversations. Keep it separate from text composed while the POST is pending.
+  const send = async (id: string, body: string, retry: boolean) => {
+    if (!retry) setDrafts(prev => ({ ...prev, [id]: '' }));
+    setOutgoing(prev => ({ ...prev, [id]: { body, failed: false } }));
+    try {
+      const saved = await apiService.sendMessage(id, body);
+      setOutgoing(prev => ({ ...prev, [id]: undefined }));
+      return saved;
+    } catch {
+      setOutgoing(prev => ({ ...prev, [id]: { body, failed: true } }));
+    }
+  };
+
   const start = async (userId: string) => {
     try {
       const conversation = await apiService.createConversation(userId);
@@ -161,7 +176,8 @@ export default function MessagesView({ currentUser, chat, search }: Props) {
         <MessageThread key={selected.id} conversation={selected} user={currentUser} chat={chat}
           draft={drafts[selected.id] ?? ''}
           onDraft={value => setDrafts(prev => ({ ...prev, [selected.id]: value }))}
-          onSent={body => setDrafts(prev => prev[selected.id] === body ? { ...prev, [selected.id]: '' } : prev)}
+          outgoing={outgoing[selected.id]} onSend={send}
+          onDiscard={() => setOutgoing(prev => ({ ...prev, [selected.id]: undefined }))}
           onBack={() => setSelectedId(null)} reload={load} />
       ) : (
         <section className="empty-panel hidden md:flex flex-col">

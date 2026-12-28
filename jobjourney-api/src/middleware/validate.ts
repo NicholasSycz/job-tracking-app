@@ -5,6 +5,7 @@ import { ValidationError } from '../utils/errors';
 interface StringField {
   type: 'string';
   required?: boolean;
+  nonBlank?: boolean;
   minLength?: number;
   maxLength?: number;
   pattern?: RegExp;
@@ -14,6 +15,7 @@ interface StringField {
 interface NumberField {
   type: 'number';
   required?: boolean;
+  integer?: boolean;
   min?: number;
   max?: number;
 }
@@ -38,7 +40,14 @@ interface ValidationErrors {
   [key: string]: string;
 }
 
-function validateField(
+export function isValidDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) return false;
+  // Date.parse normalizes impossible dates such as February 30 into March.
+  const day = value.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+  return !!day && Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;
+}
+
+export function validateField(
   key: string,
   value: unknown,
   field: SchemaField
@@ -49,7 +58,8 @@ function validateField(
   }
 
   // Skip validation if not required and empty
-  if (!field.required && (value === undefined || value === null || value === '')) {
+  if (!field.required && (value === undefined || (value === null && field.type !== 'boolean') ||
+      (value === '' && (field.type === 'date' || field.type === 'number')))) {
     return null;
   }
 
@@ -58,6 +68,7 @@ function validateField(
       if (typeof value !== 'string') {
         return `${key} must be a string`;
       }
+      if (field.nonBlank && !value.trim()) return `${key} cannot be blank`;
       if (field.minLength && value.length < field.minLength) {
         return `${key} must be at least ${field.minLength} characters`;
       }
@@ -73,8 +84,10 @@ function validateField(
       break;
     }
     case 'number': {
-      const numValue = typeof value === 'number' ? value : parseFloat(value as string);
-      if (isNaN(numValue)) {
+      if (field.integer && !Number.isInteger(value)) return `${key} must be a whole number`;
+      const numValue = typeof value === 'number' ? value :
+        typeof value === 'string' && value.trim() ? Number(value) : NaN;
+      if (!Number.isFinite(numValue)) {
         return `${key} must be a number`;
       }
       if (field.min !== undefined && numValue < field.min) {
@@ -86,14 +99,13 @@ function validateField(
       break;
     }
     case 'boolean': {
-      if (typeof value !== 'boolean' && value !== 'true' && value !== 'false') {
+      if (typeof value !== 'boolean') {
         return `${key} must be a boolean`;
       }
       break;
     }
     case 'date': {
-      const date = new Date(value as string);
-      if (isNaN(date.getTime())) {
+      if (!isValidDate(value)) {
         return `${key} must be a valid date`;
       }
       break;
@@ -160,13 +172,13 @@ export const schemas = {
     company: {
       type: 'string' as const,
       required: true,
-      minLength: 1,
+      nonBlank: true,
       maxLength: 200,
     },
     role: {
       type: 'string' as const,
       required: true,
-      minLength: 1,
+      nonBlank: true,
       maxLength: 200,
     },
     status: {
@@ -191,7 +203,7 @@ export const schemas = {
     salary: {
       type: 'string' as const,
       required: false,
-      maxLength: 100,
+      maxLength: 150,
     },
     salaryMin: {
       type: 'number' as const,
@@ -216,13 +228,14 @@ export const schemas = {
     link: {
       type: 'string' as const,
       required: false,
-      maxLength: 500,
+      maxLength: 2000,
     },
     notes: {
       type: 'string' as const,
       required: false,
       maxLength: 5000,
     },
+    recruitingService: { type: 'string' as const },
     source: {
       type: 'string' as const,
       required: false,
@@ -255,13 +268,13 @@ export const schemas = {
     company: {
       type: 'string' as const,
       required: false,
-      minLength: 1,
+      nonBlank: true,
       maxLength: 200,
     },
     role: {
       type: 'string' as const,
       required: false,
-      minLength: 1,
+      nonBlank: true,
       maxLength: 200,
     },
     status: {
@@ -286,7 +299,7 @@ export const schemas = {
     salary: {
       type: 'string' as const,
       required: false,
-      maxLength: 100,
+      maxLength: 150,
     },
     salaryMin: {
       type: 'number' as const,
@@ -311,13 +324,14 @@ export const schemas = {
     link: {
       type: 'string' as const,
       required: false,
-      maxLength: 500,
+      maxLength: 2000,
     },
     notes: {
       type: 'string' as const,
       required: false,
       maxLength: 5000,
     },
+    recruitingService: { type: 'string' as const },
     source: {
       type: 'string' as const,
       required: false,

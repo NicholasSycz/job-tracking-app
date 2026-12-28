@@ -8,6 +8,7 @@ import { apiService } from "../services/apiService";
 export type ReadReceipt = { conversationId: string; userId: string; lastReadAt: string };
 export type Typing = { conversationId: string; userId: string; active: boolean };
 export type ChatSocket = Socket<{
+  "assistant:finished": () => void;
   presence: (ids: string[]) => void;
   message: (message: Message) => void;
   conversation: (id: string) => void;

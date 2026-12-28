@@ -5,6 +5,11 @@ import type { ConnectedAccount, CreateJobRequest, JobApplication, ReminderData }
 const signIn = 'Sign in to JobJourney, then connect the extension.';
 const unavailable = 'Open JobJourney and check your connection and HTTPS certificate.';
 
+export async function isCurrentAccount(expected: ConnectedAccount) {
+  const current = await getAccount();
+  return current?.user.id === expected.user.id && current.tenantId === expected.tenantId;
+}
+
 async function findDashboard(open: boolean): Promise<number> {
   const origin = new URL(APP_URL);
   const tabs = await chrome.tabs.query({ url: origin.protocol + '//' + origin.hostname + '/*' });
@@ -74,7 +79,7 @@ async function send<T>(account: ConnectedAccount | null, request: Request, open 
   const result = injection?.result;
   if (!result?.status) throw new Error(unavailable);
   if (result.status === 401) {
-    if (account && (await getAccount())?.user.id === account.user.id) await disconnect();
+    if (account && await isCurrentAccount(account)) await disconnect();
     throw new Error(signIn);
   }
   if (result.status >= 400) throw new Error(result.data?.error || 'JobJourney could not complete the request.');
@@ -105,7 +110,7 @@ export async function saveJob(job: CreateJobRequest): Promise<{ duplicate: boole
     if (check?.isDuplicate) return { duplicate: true };
     if (check?.isDuplicate !== false) throw new Error('Could not check for a duplicate. Try again.');
   }
-  if ((await getAccount())?.user.id !== account.user.id) throw new Error(signIn);
+  if (!await isCurrentAccount(account)) throw new Error(signIn);
   const saved = await send<JobApplication>(account, { method: 'POST', path: '/applications', body: job });
   if (!saved?.id) throw new Error('Could not confirm the save. Check your dashboard.');
   return { duplicate: false };

@@ -14,17 +14,19 @@ interface Props {
 }
 
 const GoalsSection: React.FC<Props> = ({ currentGoal, goalHistory, onUpdateGoal, onUpdateGoalMet }) => {
-  const [goalValue, setGoalValue] = useState(currentGoal?.target ?? 25);
+  const [goalValue, setGoalValue] = useState(String(currentGoal?.target ?? 25));
+  const target = Number(goalValue);
+  const valid = Number.isInteger(target) && target >= 1 && target <= 1000;
 
   useEffect(() => {
     if (currentGoal) {
-      setGoalValue(currentGoal.target);
+      setGoalValue(String(currentGoal.target));
     }
-  }, [currentGoal]);
+  }, [currentGoal?.target]);
 
   const handleSaveGoal = () => {
-    if (goalValue !== currentGoal?.target) {
-      onUpdateGoal(goalValue);
+    if (valid && target !== currentGoal?.target) {
+      onUpdateGoal(target);
     }
   };
 
@@ -46,28 +48,31 @@ const GoalsSection: React.FC<Props> = ({ currentGoal, goalHistory, onUpdateGoal,
         <div className="space-y-4">
           <div className="flex items-center gap-4">
             <div className="flex-1 space-y-2">
-              <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em]">
+              <label htmlFor="monthly-target" className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em]">
                 Target Applications
               </label>
               <input
+                id="monthly-target"
                 type="number"
                 min={1}
                 max={1000}
+                aria-invalid={!valid}
+                aria-describedby="monthly-target-help"
                 value={goalValue}
-                onChange={(e) => setGoalValue(Math.max(1, Math.min(1000, parseInt(e.target.value) || 1)))}
+                onChange={(e) => setGoalValue(e.target.value)}
                 className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/20 rounded-xl outline-none transition-all text-slate-800 dark:text-slate-200 text-sm"
               />
             </div>
             <button
               onClick={handleSaveGoal}
-              disabled={goalValue === currentGoal?.target}
+              disabled={!valid || target === currentGoal?.target}
               className="mt-6 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white rounded-xl font-bold transition-all disabled:cursor-not-allowed"
             >
               Update Goal
             </button>
           </div>
-          <p className="text-xs text-slate-400 dark:text-slate-500">
-            This sets your target for the current month. Past months are tracked below.
+          <p id="monthly-target-help" className="text-xs text-slate-500 dark:text-slate-400">
+            {valid ? 'This sets your target for the current month. Past months are tracked below.' : 'Enter a whole number from 1 to 1,000.'}
           </p>
         </div>
       </SettingsSection>

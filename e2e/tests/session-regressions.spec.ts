@@ -99,6 +99,20 @@ async function expectFreshAccount(page: Page) {
   await expect(page.getByText('Private recruiter call', { exact: true })).toHaveCount(0);
 }
 
+test('signing out in a second tab clears the first tab and its private workspace', async ({ page, context }) => {
+  await mockSessionApi(page);
+  await page.goto('/');
+  await login(page, 'a');
+  await expect(page.getByText('Private company', { exact: true })).toBeVisible();
+  const otherTab = await context.newPage();
+  await mockSessionApi(otherTab);
+  await otherTab.goto('/');
+  await expect(otherTab.getByText('Private company', { exact: true })).toBeVisible();
+  await logout(otherTab);
+  await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible();
+  await expect(page.getByText('Private company', { exact: true })).toHaveCount(0);
+});
+
 test('OAuth callback restores the session instead of opening password reset', async ({ page }) => {
   const api = await mockSessionApi(page);
   await page.goto('/?token=account-a&tenantId=workspace-a&keep=yes#dashboard');

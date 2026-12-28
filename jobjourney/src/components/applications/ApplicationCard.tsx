@@ -13,7 +13,7 @@ import {
   Pencil,
 } from "lucide-react";
 
-import { JobApplication } from "../../types";
+import { ApplicationStatus, JobApplication } from "../../types";
 import { CompanyMark, StatusBadge } from "./JobIdentity";
 import { formatSalary } from "../../utils/salary";
 
@@ -161,7 +161,7 @@ const ApplicationCard: React.FC<Props> = ({
           ) : <span className="job-pay hidden">—</span>}
           <div className="job-date flex items-center gap-1.5">
             <Calendar size={14} className="shrink-0 text-slate-400" />
-            <span><span>Applied </span><time dateTime={job.dateApplied}>{appliedDate.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</time></span>
+            <span><span>{job.status === ApplicationStatus.INTERESTED ? "Saved " : "Applied "}</span><time dateTime={job.dateApplied}>{appliedDate.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</time></span>
           </div>
         </div>
 

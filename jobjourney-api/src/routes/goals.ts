@@ -30,8 +30,14 @@ router.get("/current", asyncHandler(async (req: AuthenticatedRequest, res) => {
 
     const defaultTarget = previousGoal?.target ?? 25;
 
-    goal = await prisma.monthlyGoal.create({
+    // Concurrent initial loads may have read the same missing month. Keep the
+    // winner's goal, including any target explicitly saved during this request.
+    await prisma.monthlyGoal.createMany({
       data: { userId, month, year, target: defaultTarget },
+      skipDuplicates: true,
+    });
+    goal = await prisma.monthlyGoal.findUniqueOrThrow({
+      where: { userId_month_year: { userId, month, year } },
     });
   }
 
@@ -43,6 +49,7 @@ router.put("/current", validate({
   target: {
     type: 'number' as const,
     required: true,
+    integer: true,
     min: 1,
     max: 1000,
   },

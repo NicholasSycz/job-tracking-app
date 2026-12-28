@@ -40,6 +40,7 @@
     "web-push": "^3.6.7"
   },
   "scripts": {
+    "assistant:setup": "node scripts/setup-assistant.cjs",
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",

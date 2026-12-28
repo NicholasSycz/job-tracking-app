@@ -48,6 +48,7 @@ const ConfirmModal: React.FC<Props> = ({
     >
       <div
         className="w-full max-w-md bg-white dark:bg-slate-950 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6 animate-in zoom-in-95 duration-200"
+        role="dialog" aria-modal="true" aria-label={title}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-4">

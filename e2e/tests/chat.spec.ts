@@ -105,3 +105,42 @@ test('history keeps the reading position and unseen messages wait for a jump to 
   await expect.poll(() => reads.at(-1)).toBe('101');
   await expect(log.getByText(/New reply/)).toBeInViewport();
 });
+
+test('a slow send and retry leave the next draft intact', async ({ page }) => {
+  const account = { user: { id: 'sender', name: 'Sam' }, token: 'synthetic', tenantId: 'demo' };
+  const sent: string[] = [];
+  let release!: () => void;
+  const delay = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/auth/me', route => route.fulfill({ json: account }));
+  await page.route('**/api/**', async route => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (path.endsWith('/conversations')) return route.fulfill({ json: [{
+      id: 'thread', otherParticipants: [{ name: 'Jordan', id: 'partner' }], unreadCount: 0,
+    }] });
+    if (path.endsWith('/messages') && req.method() === 'POST') {
+      sent.push(req.postDataJSON().body);
+      if (sent.length === 1) {
+        await delay;
+        return route.fulfill({ status: 503, json: { error: 'Temporary error' } });
+      }
+      return route.fulfill({ json: { id: 'sent', conversationId: 'thread', senderId: 'sender',
+        body: sent.at(-1), createdAt: new Date().toISOString(), deletedAt: null } });
+    }
+    if (path.endsWith('/unread-count')) return route.fulfill({ json: { count: 0 } });
+    return route.fulfill({ json: [] });
+  });
+  await openInbox(page, account);
+  await page.getByRole('button', { name: /Jordan/ }).click();
+  const composer = page.getByLabel('Write a message');
+  await composer.fill('First message');
+  await composer.press('Enter');
+  try {
+    await expect(composer).toHaveValue('');
+    await composer.fill('A separate draft');
+  } finally { release(); }
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.getByRole('log')).toContainText('First message');
+  await expect(composer).toHaveValue('A separate draft');
+  expect(sent).toEqual(['First message', 'First message']);
+});

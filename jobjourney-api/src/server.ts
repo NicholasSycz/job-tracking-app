@@ -4,7 +4,9 @@ import cors from "cors";
 import path from "path";
 
 import authRoutes from "./routes/auth";
-import applicationRoutes from "./routes/applications";
+import inboxRoutes, { inboxBody } from "./routes/inbox";
+import { startInboxWorker } from "./services/inbox/sync";
+import applicationRoutes, { importBody } from "./routes/applications";
 import settingsRoutes from "./routes/settings";
 import goalsRoutes from "./routes/goals";
 import messagesRoutes from "./routes/messages";
@@ -19,7 +21,9 @@ import { errorHandler } from "./middleware/errorHandler";
 import { PORT, isOriginAllowed, validateConfig } from "./config";
 import { authLimiter, apiLimiter } from "./middleware/rateLimit";
 import { requestLogger } from "./middleware/logger";
-import { createChatServer } from "./services/chat";
+import { createChatServer, participants } from "./services/chat";
+import assistantRoutes, { assistantBody } from "./routes/assistant";
+import { startAssistantWorker } from "./services/assistant/search";
 
 // Validate configuration on startup
 validateConfig();
@@ -50,6 +54,9 @@ app.use(
   })
 );
 
+app.use("/api/tenants/:tenantId/assistant", assistantBody);
+app.use("/api/tenants/:tenantId/inbox", inboxBody);
+app.post("/api/tenants/:tenantId/applications/bulk", ...importBody);
 app.use(express.json());
 
 // Serve uploaded files (avatars, etc.)
@@ -59,7 +66,7 @@ app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 app.use("/auth", authLimiter, authRoutes);
 app.use("/api/notifications", apiLimiter, notificationRoutes);
 app.use("/api/email-reports", apiLimiter, emailReportRoutes);
-app.use("/api", apiLimiter, applicationRoutes, messagesRoutes, membersRoutes);
+app.use("/api", apiLimiter, inboxRoutes, assistantRoutes, applicationRoutes, messagesRoutes, membersRoutes);
 app.use("/api/settings", apiLimiter, settingsRoutes);
 app.use("/api/goals", apiLimiter, goalsRoutes);
 app.use("/api", apiLimiter, eventsRoutes);
@@ -73,4 +80,8 @@ const server = createChatServer(app).listen(PORT, () => {
 });
 const stopNotifications = startNotificationWorker();
 const stopDailyReports = startDailyReportWorker();
-server.on("close", () => { stopNotifications(); stopDailyReports(); });
+const stopAssistant = startAssistantWorker((tenantId, userId) => {
+  participants(app, tenantId, [{ userId }])?.emit("assistant:finished");
+});
+const stopInbox = startInboxWorker();
+server.on("close", () => { stopNotifications(); stopDailyReports(); stopAssistant(); stopInbox(); });

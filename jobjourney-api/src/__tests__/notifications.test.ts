@@ -360,6 +360,26 @@ it("rolls queued deliveries back together with a failed transaction", async () =
   expect(send).not.toHaveBeenCalled();
 });
 
+it("only returns a member's own reminders and resets delivery after rescheduling", async () => {
+  const { owner, wife, base } = await sharedWorkspace();
+  const job = await reminderJob(owner);
+  const auth = `Bearer ${owner.token}`;
+  const due = (token: string) => request(app).get(`/api/tenants/${owner.tenantId}/reminders/pending`)
+    .set("Authorization", `Bearer ${token}`).expect(200);
+  const endpoint = `${base}/${job.id}`;
+  await request(app).put(endpoint).set("Authorization", auth).send({ followUpDate: "2021-01-01" }).expect(200);
+  expect((await due(wife.token)).body).toEqual([]);
+  expect((await due(owner.token)).body).toHaveLength(1);
+  await request(app).post(endpoint + "/reminder-sent").set("Authorization", auth).expect(200);
+  await request(app).put(endpoint).set("Authorization", auth).send({ followUpDate: "2021-01-01" }).expect(200);
+  expect((await due(owner.token)).body).toEqual([]);
+  for (const body of [{ followUpDate: "invalid" }, { reminderEnabled: "false" }, { reminderSentAt: 5 }]) {
+    await request(app).patch(endpoint + "/reminder").set("Authorization", auth).send(body).expect(400);
+  }
+  await request(app).patch(endpoint + "/reminder").set("Authorization", auth).send({ followUpDate: "2021-01-02" }).expect(200);
+  expect((await due(owner.token)).body).toHaveLength(1);
+});
+
 it("alerts on reminder edits from the extension but ignores delivery bookkeeping", async () => {
   const { owner, base } = await sharedWorkspace();
   const job = await reminderJob(owner);

@@ -29,6 +29,22 @@ describe("Settings Routes", () => {
   });
 
   describe("PUT /api/settings", () => {
+    it("distinguishes a deliberately empty list from a reset to the defaults", async () => {
+      const put = (body: object) => request(app).put("/api/settings")
+        .set("Authorization", `Bearer ${token}`).send(body).expect(200);
+      const lists = { jobSources: [], recruitingServices: [], interviewTypes: [] };
+      const defaults = { jobSources: null, recruitingServices: null, interviewTypes: null };
+      expect((await put(lists)).body).toMatchObject(lists);
+      expect((await put(defaults)).body).toMatchObject(defaults);
+    });
+
+    it("rejects non-integer goals and malformed preferences without changing the user's settings", async () => {
+      for (const body of [{ applicationGoal: 2.5 }, { jobSources: [null] },
+        { interviewTypes: [{ label: "Round", value: 123 }] }, { recruitingServices: ["  "] }]) {
+        await request(app).put("/api/settings").set("Authorization", `Bearer ${token}`).send(body).expect(400);
+      }
+    });
+
     it("updates applicationGoal", async () => {
       const res = await request(app)
         .put("/api/settings")
