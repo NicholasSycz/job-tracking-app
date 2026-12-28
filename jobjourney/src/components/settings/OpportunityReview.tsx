@@ -15,6 +15,19 @@ const labels: Record<string, string> = {
 const shared = ["location", "source", "link", "externalJobId", "description", "salary", "salaryMin",
   "salaryMax", "salaryCurrency", "salaryPeriod"];
 
+function ListingFields({ job }: { job: NonNullable<Row["job"]> }) {
+  const link = job.link ?? job.originalUrl;
+  const privateKeys = Object.keys(labels).filter(key => !shared.includes(key) &&
+    job[key] != null && !(key === "originalUrl" && job[key] === link));
+  return <>
+    <Fields data={{ ...job, link, source: job.source ?? "ai_assistant" }} keys={shared} />
+    {!!privateKeys.length && <div className="jj-personal">
+      <strong>Private research</strong>
+      <Fields data={job} keys={privateKeys} />
+    </div>}
+  </>;
+}
+
 export function PrivateResearch({ jobId }: { jobId: string }) {
   const [data, setData] = useState<Row["job"]>();
   React.useEffect(() => {
@@ -35,7 +48,7 @@ export function Fields({ data, keys = Object.keys(labels) }: { data: NonNullable
     return <div key={key}><dt>{labels[key]}</dt><dd>
       {["link", "originalUrl"].includes(key) && typeof value === "string" && value.startsWith("https://")
         ? <a href={value} rel="noreferrer noopener" target="_blank">{value} <ExternalLink size={12} /></a>
-        : typeof value === "number" ? value.toLocaleString() : value}
+        : typeof value === "number" ? value.toLocaleString(undefined, { maximumSignificantDigits: 17 }) : value}
     </dd></div>;
   })}</dl>;
 }
@@ -55,7 +68,6 @@ export default function OpportunityReview({ batch, onDecide, onClose }: {
   const [selected, select] = useState(() => batch.items.filter(i => i.result === "pending" && !i.reason).map(i => i.index));
   const pending = batch.items.filter(i => i.result === "pending").length;
   const count = batch.items.filter(i => i.result === "created").length;
-  const privateKeys = Object.keys(labels).filter(k => !shared.includes(k));
   return <div className="jj-review">
     <div className="jj-line">
       <h3>{batch.key?.name ?? "JSON recommendations"}</h3>
@@ -73,13 +85,7 @@ export default function OpportunityReview({ batch, onDecide, onClose }: {
           <span>{result}</span>
         </label>
         {reason && <p className="jj-warning">{reason}{match && <> · {match.company} · {match.role} · {match.status}</>}</p>}
-        {job && <>
-          <Fields data={{ ...job, link: job.link ?? job.originalUrl, source: job.source ?? "ai_assistant" }} keys={shared} />
-          {privateKeys.some(k => job[k] != null) && <div className="jj-personal">
-            <strong>Private research</strong>
-            <Fields data={job} keys={privateKeys} />
-          </div>}
-        </>}
+        {job && <ListingFields job={job} />}
       </article>)}
     <div className="jj-line">
       {!!pending && <>

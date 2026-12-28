@@ -1,6 +1,8 @@
 import request from "supertest";
 import app from "../app";
 import { prisma } from "../db";
+import { dashboardMember } from "../services/integrations/access";
+import { decide as submitReview } from "../services/integrations/batches";
 
 const signup = async (name: string) => (await request(app).post("/auth/signup")
   .send({ name, email: name + "@example.com", password: "password123" }).expect(200)).body;
@@ -191,5 +193,43 @@ describe("opportunity integrations", () => {
   it("limits each credential even in development", async () => {
     for (let i = 0; i < 30; ++i) await tool("list_applications").expect(200);
     await tool("list_applications").expect(429);
+    // The user must still be able to revoke a throttled connection.
+    await request(app).delete(base + "/keys/" + keyId).set(auth).expect(200);
+  });
+
+  it("checks current access for an already authenticated reviewer and rejects conflicting decisions", async () => {
+    const id = await stage();
+    const actor = { member: await dashboardMember(tenantId, userId), keyId: null, requestId: "local-review" };
+    await prisma.user.update({ where: { id: userId }, data: { isActive: false } });
+    await expect(submitReview(actor, id, [0])).rejects.toMatchObject({ statusCode: 403 });
+    expect(await prisma.job.count()).toBe(0);
+    await prisma.user.update({ where: { id: userId }, data: { isActive: true } });
+    await decide(id, []).expect(200);
+    await decide(id, [0]).expect(409);
+    expect(await prisma.job.count()).toBe(0);
+    const expiring = await stage(listing, "new-review");
+    await prisma.integrationKey.update({ where: { id: keyId }, data: { expiresAt: new Date(0) } });
+    await decide(expiring).expect(403);
+    expect(await prisma.job.count()).toBe(0);
+  });
+
+  it("keeps private URL components out of reads and search matches while preserving job IDs", async () => {
+    const link = "https://jobs.example.org/view?id=23&internalNote=hiddenvalue#privatevalue";
+    const created = (await request(app).post(jobs).set(auth).send({ company: "Example", role: "QA", link }).expect(201)).body;
+    const detail = (await tool("get_application", { id: created.id }).expect(200)).body.application;
+    expect(detail.link).toBe("https://jobs.example.org/view?id=23");
+    const signed = "https://jobs.example.org/#/listing/29?access_token=hiddenvalue";
+    await request(app).post(jobs).set(auth).send({ company: "Sample", role: "Dev", link: signed }).expect(201);
+    const list = (await tool("list_applications").expect(200)).body;
+    expect(JSON.stringify(list)).not.toContain("hiddenvalue");
+    expect((await tool("search_applications", { query: "hiddenvalue" }).expect(200)).body.applications).toEqual([]);
+    expect((await tool("search_applications", { link: detail.link }).expect(200)).body.applications[0].id).toBe(created.id);
+    for (const url of [signed, "https://jobs.example.org/listing/29?refreshToken=private", "https://jobs.local./view?id=28"]) {
+      await tool("add_application", { job: { ...listing, link: url } }).expect(400);
+    }
+    const route = "https://jobs.example.org/#/listing/42?jobId=42";
+    const id = await stage({ company: "Amber", role: "Tester", link: route + "&utm_campaign=ignored" });
+    await decide(id).expect(200);
+    expect((await tool("check_duplicate", { link: route }).expect(200)).body.match.exact).toBe(true);
   });
 });

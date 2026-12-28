@@ -1,8 +1,8 @@
 import type { Application, Express } from "express";
 import { createServer } from "node:http";
-import jwt from "jsonwebtoken";
+import { verifySession } from "../middleware/auth";
 import { Server } from "socket.io";
-import { isOriginAllowed, JWT_SECRET } from "../config";
+import { isOriginAllowed } from "../config";
 import { prisma } from "../db";
 
 interface Session {
@@ -58,8 +58,7 @@ export function createChatServer(app: Express) {
     try {
       const { token, tenantId } = socket.handshake.auth;
       if (typeof token !== "string" || typeof tenantId !== "string" || !tenantId) throw Error();
-      const payload = jwt.verify(token, JWT_SECRET);
-      if (typeof payload === "string" || typeof payload.userId !== "string" || !payload.exp) throw Error();
+      const payload = verifySession(token);
       const userId = payload.userId;
       const member = await prisma.tenantUser.findUnique({
         where: { tenantId_userId: { tenantId, userId } },

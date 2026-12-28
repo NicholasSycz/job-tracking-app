@@ -19,8 +19,10 @@ import {
   GOOGLE_CLIENT_SECRET,
   GOOGLE_CALLBACK_URL,
   FRONTEND_URL,
+  isDevelopment,
 } from "../config";
 import { emailConfigured, sendEmail } from "../services/email";
+import { completeGoogleLogin, googleVerifier, startGoogleLogin, takeGoogleLogin } from "../services/googleLogin";
 import { passwordResetLink, renderPasswordResetEmail } from "../services/passwordResetEmail";
 
 const router = Router();
@@ -199,7 +201,7 @@ router.post("/signup", validate(schemas.signup), asyncHandler(async (req, res) =
 
   const token = signToken(user.id);
 
-  fileLogger.event("User signed up", { userId: user.id, email: user.email });
+  fileLogger.event("User signed up", { userId: user.id });
   res.json({ token, user: toAuthUser(user), tenantId, role: tenantUser?.role ?? null });
 }));
 
@@ -263,7 +265,7 @@ router.post("/login", validate(schemas.login), asyncHandler(async (req, res) => 
 
   const token = signToken(user.id);
 
-  fileLogger.event("User logged in", { userId: user.id, email: user.email });
+  fileLogger.event("User logged in", { userId: user.id });
   res.json({
     token,
     user: toAuthUser(user),
@@ -343,147 +345,108 @@ router.post("/avatar", requireAuth, avatarUpload.single("avatar"), asyncHandler(
   res.json({ user: toAuthUser(user) });
 }));
 
-// GET /auth/google - Redirect to Google OAuth
-router.get("/google", (req, res) => {
-  if (!GOOGLE_CLIENT_ID) {
+router.use("/google", (_req, res, next) => {
+  res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
+  next();
+});
+
+router.get("/google", (_req, res) => {
+  if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
     return res.status(501).json({ error: "Google OAuth not configured" });
   }
-
   const params = new URLSearchParams({
     client_id: GOOGLE_CLIENT_ID,
     redirect_uri: GOOGLE_CALLBACK_URL,
     response_type: "code",
     scope: "openid email profile",
-    access_type: "offline",
-    prompt: "consent",
+    ...startGoogleLogin(res),
   });
-
-  res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+  res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params}`);
 });
 
-// GET /auth/google/callback - Handle Google OAuth callback
 router.get("/google/callback", async (req, res) => {
+  const failed = () => res.redirect(`${FRONTEND_URL}?error=oauth_failed`);
   try {
     const { code, error } = req.query;
-
-    if (error) {
-      return res.redirect(`${FRONTEND_URL}?error=${encodeURIComponent(error as string)}`);
+    const verifier = googleVerifier(req, res);
+    if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET || !verifier || error || !code || typeof code !== "string") {
+      return failed();
     }
 
-    if (!code || typeof code !== "string") {
-      return res.redirect(`${FRONTEND_URL}?error=missing_code`);
-    }
-
-    // Exchange code for tokens
     const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
       body: new URLSearchParams({
-        code,
-        client_id: GOOGLE_CLIENT_ID,
-        client_secret: GOOGLE_CLIENT_SECRET,
-        redirect_uri: GOOGLE_CALLBACK_URL,
-        grant_type: "authorization_code",
+        code, code_verifier: verifier, client_id: GOOGLE_CLIENT_ID, client_secret: GOOGLE_CLIENT_SECRET,
+        redirect_uri: GOOGLE_CALLBACK_URL, grant_type: "authorization_code",
       }),
     });
-
     if (!tokenResponse.ok) {
-      console.error("Token exchange failed:", await tokenResponse.text());
-      return res.redirect(`${FRONTEND_URL}?error=token_exchange_failed`);
+      console.error("Google token exchange failed", tokenResponse.status);
+      return failed();
     }
+    const tokens = await tokenResponse.json() as { access_token: string };
+    if (typeof tokens.access_token !== "string" || !tokens.access_token) return failed();
 
-    const tokens = await tokenResponse.json() as { access_token: string; refresh_token?: string };
-
-    // Get user info from Google
-    const userInfoResponse = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
+    const userInfoResponse = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
       headers: { Authorization: `Bearer ${tokens.access_token}` },
+      redirect: "error", signal: AbortSignal.timeout(15000),
     });
-
-    if (!userInfoResponse.ok) {
-      return res.redirect(`${FRONTEND_URL}?error=userinfo_failed`);
-    }
-
-    const googleUser = await userInfoResponse.json() as {
-      id: string;
-      email: string;
-      name: string;
-      picture?: string;
+    if (!userInfoResponse.ok) return failed();
+    const profile = await userInfoResponse.json() as {
+      sub: string; email: string; email_verified: boolean; name?: string;
     };
+    if (profile.email_verified !== true || typeof profile.email !== "string" || !profile.email.trim()
+        || typeof profile.sub !== "string" || !profile.sub.trim()) return failed();
 
-    // Find or create user
-    let user = await prisma.user.findFirst({
-      where: {
-        OR: [
-          { googleId: googleUser.id },
-          { email: googleUser.email },
-        ],
-      },
-    });
-
-    let tenantId: string | null = null;
-
+    // Prefer Google's stable subject. Never switch an existing binding by email.
+    const email = profile.email.trim().toLowerCase();
+    const googleId = profile.sub;
+    let user = await prisma.user.findUnique({ where: { googleId } })
+      ?? await prisma.user.findUnique({ where: { email } });
     if (user) {
-      // Update googleId if not set (user signed up with email first)
+      if (!user.isActive || (user.googleId && user.googleId !== googleId)) return failed();
       if (!user.googleId) {
-        await prisma.user.update({
-          where: { id: user.id },
-          data: { googleId: googleUser.id },
+        const linked = await prisma.user.updateMany({
+          where: { id: user.id, googleId: null, isActive: true }, data: { googleId },
         });
+        if (linked.count !== 1) return failed();
       }
     } else {
-      // Create new user
-      user = await prisma.user.create({
-        data: {
-          email: googleUser.email,
-          googleId: googleUser.id,
-          name: googleUser.name,
-          isActive: true,
-        },
-      });
+      user = await prisma.user.create({ data: { email, googleId, name: profile.name, isActive: true } });
     }
 
-    // Auto-join any tenants that have a pending invite for this email.
-    const autoJoined = await consumePendingInvitesForEmail(user.id, user.email);
-
-    // Pick an active tenant: prefer an existing membership, fall back to a freshly auto-joined one.
+    await consumePendingInvitesForEmail(user.id, user.email);
     const tenantUser = await prisma.tenantUser.findFirst({
-      where: { userId: user.id },
-      select: { tenantId: true },
+      where: { userId: user.id }, select: { tenantId: true },
     });
-    if (tenantUser) {
-      tenantId = tenantUser.tenantId;
-    } else if (autoJoined.length > 0) {
-      tenantId = autoJoined[0];
-    } else {
-      // No existing tenant and no invites: create the user's personal workspace.
-      const tenant = await prisma.tenant.create({
+    if (!tenantUser) {
+      await prisma.tenant.create({
         data: {
-          name: `${googleUser.name ?? "My"} Workspace`,
-          tenantUsers: {
-            create: { userId: user.id, role: "owner" },
-          },
+          name: `${user.name ?? "My"} Workspace`,
+          tenantUsers: { create: { userId: user.id, role: "owner" } },
         },
       });
-      tenantId = tenant.id;
     }
 
-    // Generate JWT token
-    const token = signToken(user.id);
-
-    fileLogger.event("Google OAuth login", { userId: user.id, email: googleUser.email });
-
-    // Redirect to frontend with token and tenantId
-    const params = new URLSearchParams({
-      token,
-      tenantId,
-    });
-
-    res.redirect(`${FRONTEND_URL}?${params.toString()}`);
-  } catch (err) {
-    console.error("Google OAuth callback error:", err);
-    res.redirect(`${FRONTEND_URL}?error=oauth_failed`);
+    completeGoogleLogin(res, user.id);
+    return res.redirect(`${FRONTEND_URL}?google=complete`);
+  } catch {
+    console.error("Google OAuth callback failed");
+    return failed();
   }
 });
+
+router.post("/google/session", asyncHandler(async (req, res) => {
+  if (req.get("Origin") !== new URL(FRONTEND_URL).origin) throw new ForbiddenError("Invalid sign-in origin.");
+  const userId = takeGoogleLogin(req, res);
+  if (!userId) throw new UnauthorizedError("Sign-in expired. Please try again.");
+  const member = await prisma.tenantUser.findFirst({
+    where: { userId, user: { isActive: true } }, select: { tenantId: true },
+  });
+  if (!member) throw new UnauthorizedError("Sign-in expired. Please try again.");
+  fileLogger.event("Google OAuth login", { userId });
+  res.json({ token: signToken(userId), tenantId: member.tenantId });
+}));
 
 // GET /auth/google/status - Check if Google OAuth is configured
 router.get("/google/status", (_req, res) => {
@@ -579,15 +542,15 @@ router.post("/forgot-password", validate(schemas.forgotPassword), asyncHandler(a
     // Sent after responding, so the response time doesn't reveal whether the account exists.
     const message = renderPasswordResetEmail(user.email, user.name, token);
     setImmediate(() => {
-      sendEmail(message).catch((error) => {
-        console.error(`Password reset email to user ${user.id} failed:`, error instanceof Error ? error.message : error);
+      sendEmail(message).catch(() => {
+        console.error(`Password reset email to user ${user.id} failed`);
       });
     });
-  } else {
+  } else if (isDevelopment) {
     // No SMTP configured (local development): print the link instead of emailing it.
     console.log(`\n[PASSWORD RESET] Email isn't configured. Reset link for ${user.email}: ${passwordResetLink(token)}\n`);
   }
-  fileLogger.event("Password reset requested", { email });
+  fileLogger.event("Password reset requested", { userId: user.id });
 
   res.json({ message: "If an account exists with that email, you will receive a password reset link." });
 }));

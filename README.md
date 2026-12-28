@@ -92,6 +92,12 @@ GOOGLE_CALLBACK_URL=http://localhost:4000/auth/google/callback
 | `CORS_ORIGINS` | No | `http://localhost:3000` | Allowed CORS origins (comma-separated) |
 | `FRONTEND_URL` | No | `http://localhost:3000` | Frontend URL for redirects |
 
+For production, set `NODE_ENV=production`, supply a unique random `JWT_SECRET` and use HTTPS. Configure SMTP to deliver password resets. Only development mode prints a reset link when SMTP is missing.
+
+Optional Google sign-in requires the frontend and API on the same site. Use the same hostname for both during local development, even if the ports differ. Register the API's exact `GOOGLE_CALLBACK_URL` with Google and include the origin of `FRONTEND_URL` in `CORS_ORIGINS`.
+
+The API verifies the browser's OAuth state and uses PKCE. A successful callback sets a one-use, HTTP-only cookie and redirects to `?google=complete`. The frontend exchanges it for a dashboard session within 60 seconds. Keep the callback and exchange on the same API process. If the process restarts during sign-in, start sign-in again. Deploy the API and frontend together. Links containing a session token no longer sign users in.
+
 ### Frontend
 
 Create a `.env.local` file in the `jobjourney/` directory:
@@ -284,8 +290,10 @@ npm start
 |--------|----------|-------------|
 | POST | `/auth/signup` | Register a new user |
 | POST | `/auth/login` | Log in |
-| POST | `/auth/password-reset` | Request password reset |
+| POST | `/auth/forgot-password` | Request password reset |
+| POST | `/auth/reset-password` | Set a password using a reset token |
 | GET | `/auth/google` | Google OAuth login |
+| POST | `/auth/google/session` | Redeem a completed Google sign-in |
 | GET | `/auth/ping` | Health check |
 | GET | `/api/applications` | List job applications |
 | POST | `/api/applications` | Create application |

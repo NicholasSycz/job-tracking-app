@@ -43,8 +43,9 @@ export const bulkEnvelope = z.strictObject({ jobs: z.array(z.unknown()).min(1).m
 export type Tool = keyof typeof inputs;
 export type Filters = z.infer<typeof inputs.search_applications>;
 
-const summary = z.strictObject({ id: z.string(), company: z.string(), role: z.string(), status,
-  location: z.string().nullable(), link: z.string().nullable(), archived: z.boolean(), addedAt: z.iso.datetime() });
+const summary = z.strictObject({ id: z.uuid(), company: z.string(), role: z.string(), status,
+  location: z.string().nullable(), link: posting.nullable(), archived: z.boolean(), addedAt: z.iso.datetime() });
+export type Summary = z.infer<typeof summary>;
 const page = z.strictObject({ applications: z.array(summary), nextOffset: z.int().nullable() });
 const match = z.strictObject({ id: z.string(), company: z.string(), role: z.string(), status,
   reason: z.string(), exact: z.boolean() });
@@ -52,7 +53,7 @@ export type Match = z.infer<typeof match>;
 const outcome = z.strictObject({ index: z.int(), result: z.enum(["pending", "duplicate", "rejected", "created", "dismissed"]),
   reason: z.string().optional(), jobId: z.string().optional(), match: match.optional() });
 export type Outcome = z.infer<typeof outcome>;
-const batch = z.strictObject({ batchId: z.string(), reviewUrl: z.string().nullable(), expiresAt: z.iso.datetime(),
+const batch = z.strictObject({ batchId: z.string(), reviewUrl: z.url({ protocol: /^https?$/ }).nullable(), expiresAt: z.iso.datetime(),
   items: z.array(outcome) });
 export const outputs = {
   search_applications: page, list_applications: page,

@@ -26,6 +26,7 @@ async function mockSessionApi(page: Page, delayFirstAccount = false) {
     const body = request.postData() ? request.postDataJSON() : undefined;
     requests.push({ path, body, authorization });
     if (path === '/auth/google/status') return route.fulfill({ json: { configured: true } });
+    if (path === '/auth/google/session' && request.method() === 'POST') return route.fulfill({ json: session('a') });
     if (path === '/auth/login') return route.fulfill({ json: session(body.email.startsWith('b@') ? 'b' : 'a') });
     if (path === '/auth/me') return route.fulfill({ json: session(authorization === 'Bearer account-b' ? 'b' : 'a') });
     if (path === '/auth/reset-password') return route.fulfill({ json: { message: 'Password reset successfully.' } });
@@ -115,12 +116,22 @@ test('signing out in a second tab clears the first tab and its private workspace
 
 test('OAuth callback restores the session instead of opening password reset', async ({ page }) => {
   const api = await mockSessionApi(page);
-  await page.goto('/?token=account-a&tenantId=workspace-a&keep=yes#dashboard');
+  await page.goto('/?google=complete&keep=yes#dashboard');
   await expect(page.getByText('1 / 73', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Reset Password', exact: true })).toHaveCount(0);
   await expect(page).toHaveURL('/?keep=yes#dashboard');
   expect(await page.evaluate(() => localStorage.getItem('auth_token'))).toBe('account-a');
+  expect(api.requests.filter(r => r.path === '/auth/google/session')).toHaveLength(1);
   expect(api.requests.filter(r => r.path === '/auth/me').every(r => r.authorization === 'Bearer account-a')).toBe(true);
+});
+
+test('a link cannot supply a dashboard session', async ({ page }) => {
+  const api = await mockSessionApi(page);
+  await page.goto('/?token=account-a&tenantId=workspace-a&keep=yes');
+  await expect(page).toHaveURL('/?keep=yes');
+  await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('auth_token'))).toBeNull();
+  expect(api.requests.some(r => r.path === '/auth/me' || r.path === '/auth/google/session')).toBe(false);
 });
 
 test('password-reset links preserve their token without restoring a stored session', async ({ page }) => {

@@ -16,6 +16,14 @@ function resumeNotifications(userId: string) {
   resumePush(userId).catch((err) => console.warn("Couldn't resume notifications on this device:", err));
 }
 
+async function takeGoogleSession(): Promise<{ token: string; tenantId: string }> {
+  const response = await fetch(`${API_BASE_URL}/auth/google/session`, { method: "POST", credentials: "include" });
+  if (!response.ok) throw new Error("Google sign-in expired");
+  const session = await response.json();
+  if (!session.token || !session.tenantId) throw new Error("Missing Google session");
+  return session;
+}
+
 /** Owns the session: restore on mount, OAuth callback, invite tokens, login/logout. */
 export function useAuth({ onAuthenticated }: UseAuthOptions) {
   const { showSuccess, showError } = useToast();
@@ -26,8 +34,8 @@ export function useAuth({ onAuthenticated }: UseAuthOptions) {
     const params = new URLSearchParams(window.location.search);
     const isReset = window.location.pathname === "/reset-password";
     return {
-      oauthToken: isReset ? null : params.get("token"),
-      oauthTenantId: isReset ? null : params.get("tenantId"),
+      googleLogin: !isReset && params.get("google") === "complete",
+      legacyToken: !isReset && params.has("token"),
       oauthError: params.get("error"),
       inviteToken: params.get("invite"),
       resetToken: isReset ? params.get("token") : null,
@@ -37,6 +45,8 @@ export function useAuth({ onAuthenticated }: UseAuthOptions) {
   const [isLoading, setIsLoading] = useState(false);
   const [pendingInviteToken, setPendingInviteToken] = useState(redirect.inviteToken);
   const active = useRef(true);
+  // React can restart the mount effect. Consume a one-time handoff only once.
+  const googleSession = useRef<ReturnType<typeof takeGoogleSession> | null>(null);
 
   // Held in a ref so the mount-only session restore always calls the current
   // closure rather than the one captured on first render.
@@ -102,32 +112,33 @@ export function useAuth({ onAuthenticated }: UseAuthOptions) {
     let cancelled = false;
     const controller = new AbortController();
     const restoreSession = async () => {
-      const { oauthToken, oauthTenantId, oauthError, inviteToken: inviteParam, resetToken } = redirect;
+      const { googleLogin, legacyToken, oauthError, inviteToken: inviteParam, resetToken } = redirect;
 
-      if (oauthToken || oauthError || inviteParam || resetToken) {
+      if (googleLogin || legacyToken || oauthError || inviteParam || resetToken) {
         const url = new URL(window.location.href);
-        ["token", "tenantId", "error", "invite"].forEach(key => url.searchParams.delete(key));
+        ["google", "token", "tenantId", "error", "invite"].forEach(key => url.searchParams.delete(key));
         window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
       }
 
       if (resetToken) return;
       if (oauthError) {
-        console.error("OAuth error:", oauthError);
-        showError("Authentication Failed", oauthError);
+        showError("Authentication Failed", "Unable to complete sign-in. Please try again.");
         return;
       }
 
-      if (oauthToken && oauthTenantId) {
-        localStorage.setItem("auth_token", oauthToken);
-        localStorage.setItem("tenant_id", oauthTenantId);
-      }
-
-      const token = localStorage.getItem("auth_token");
-      if (!token) return;
+      let token = localStorage.getItem("auth_token");
+      if (!token && !googleLogin) return;
 
       setIsLoading(true);
 
       try {
+        if (googleLogin) {
+          const session = await (googleSession.current ??= takeGoogleSession());
+          if (cancelled) return;
+          token = session.token;
+          localStorage.setItem("auth_token", token);
+          localStorage.setItem("tenant_id", session.tenantId);
+        }
         const res = await fetch(`${API_BASE_URL}/auth/me`, {
           headers: { Authorization: `Bearer ${token}` },
           signal: controller.signal,

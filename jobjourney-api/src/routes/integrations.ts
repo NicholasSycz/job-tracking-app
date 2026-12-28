@@ -12,7 +12,7 @@ import { inputs, outputs, bulkEnvelope, Tool } from "../services/integrations/co
 import { findMatch, history, signature } from "../services/integrations/matching";
 import { getApplication, listApplications } from "../services/integrations/read";
 import { getParam } from "../types/auth";
-import { AppError, ForbiddenError, NotFoundError, ValidationError } from "../utils/errors";
+import { AppError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "../utils/errors";
 
 const router = Router();
 const base = "/tenants/:tenantId/integrations";
@@ -58,6 +58,7 @@ async function run(name: Tool, actor: Actor, raw: unknown) {
 const limits = { windowMs: 60000, standardHeaders: true, legacyHeaders: false,
   message: { error: "Too many integration requests. Try again in a minute." } };
 const byAddress = rateLimit({ ...limits, limit: 120 });
+const dashboardLimit = rateLimit({ ...limits, limit: 120 });
 const byCredential = rateLimit({ ...limits, limit: 30, keyGenerator: (_req, res) => res.locals.actor.keyId,
   handler: async (_req, res) => {
     await audit(prisma, res.locals.actor, "limit", "rate_limited");
@@ -78,7 +79,13 @@ router.post("/integrations/tools/:tool", byAddress, body, asyncHandler(async (re
   const adding = name === "add_application" || name === "add_applications";
   try {
     if (adding && !res.locals.canPropose) throw new ForbiddenError("Proposal permission required.");
-    await prisma.integrationKey.update({ where: { id: actor.keyId! }, data: { lastUsedAt: new Date() } });
+    const now = new Date();
+    const used = await prisma.integrationKey.updateMany({
+      where: { id: actor.keyId!, membershipId: actor.member.id, revokedAt: null, expiresAt: { gt: now },
+        membership: { user: { isActive: true } }, ...(adding && { canPropose: true }) },
+      data: { lastUsedAt: now },
+    });
+    if (!used.count) throw new UnauthorizedError("Invalid or expired integration credential.");
     const result = await run(name, actor, req.body);
     const safe = outputs[name].safeParse(result);
     if (!safe.success) throw new AppError("Invalid integration response.");
@@ -95,7 +102,7 @@ router.post("/integrations/tools/:tool", byAddress, body, asyncHandler(async (re
 }));
 
 // All management and approval operations require a normal dashboard session.
-router.use(base, byAddress, requireAuth, body);
+router.use(base, dashboardLimit, requireAuth, body);
 async function dashboard(req: Request): Promise<Actor> {
   return { member: await dashboardMember(getParam(req.params.tenantId), req.userId!), keyId: null, requestId: req.requestId! };
 }
@@ -141,8 +148,8 @@ router.get(base + "/batches/:id", asyncHandler(async (req, res) => {
 router.post(base + "/batches/:id", asyncHandler(async (req, res) => {
   const actor = await dashboard(req);
   const { selected } = validate(z.strictObject({ selected: z.array(z.int().min(0).max(9)).max(10) }), req.body);
-  const result = await decide(actor, validate(z.uuid(), req.params.id), selected);
-  if (result.items.some(item => item.result === "created"))
+  const { result, created } = await decide(actor, validate(z.uuid(), req.params.id), selected);
+  if (created)
     participants(req.app, actor.member.tenantId, [actor.member])?.emit("assistant:finished");
   res.json(result);
 }));

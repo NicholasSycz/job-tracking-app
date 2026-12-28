@@ -47,15 +47,21 @@ function candidate(raw: unknown, index: number, rows: Awaited<ReturnType<typeof 
   return { index, job, result: "pending", ...(match && { match, reason: match.reason }) };
 }
 
-// Serialize approvals with key rotation/revocation and repeat the permission check
-// inside the transaction. A browser can decide a batch, its bearer key never can.
+// Recheck membership after acquiring the import lock. Hold shared row locks
+// through commit so concurrent account and key changes cannot slip past review.
 async function authorize(tx: Prisma.TransactionClient, actor: Actor) {
   const { member, keyId } = actor;
+  const active = await tx.$queryRaw<{ id: string }[]>`
+    SELECT m.id FROM "TenantUser" m JOIN "User" u ON u.id = m."userId"
+    WHERE m.id = ${member.id} AND m."tenantId" = ${member.tenantId}
+      AND u.id = ${member.userId} AND u."isActive" FOR SHARE OF m, u`;
+  if (!active.length) throw new ForbiddenError("Access denied to this workspace.");
   if (!keyId) return;
-  const rows = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM "IntegrationKey" WHERE id = ${keyId} AND "membershipId" = ${member.id}
-      AND "canPropose" AND "revokedAt" IS NULL AND "expiresAt" > CURRENT_TIMESTAMP FOR UPDATE`;
-  if (!rows.length) throw new ForbiddenError("This integration is no longer active.");
+  const [key] = await tx.$queryRaw<{ expiresAt: Date }[]>`
+    SELECT "expiresAt" FROM "IntegrationKey" WHERE id = ${keyId} AND "membershipId" = ${member.id}
+      AND "canPropose" AND "revokedAt" IS NULL FOR SHARE`;
+  // CURRENT_TIMESTAMP would still reflect the beginning of a waiting transaction.
+  if (!key || key.expiresAt <= new Date()) throw new ForbiddenError("This integration is no longer active.");
 }
 
 async function recordItems(tx: Prisma.TransactionClient, actor: Actor, operation: string, items: Item[]) {
@@ -103,15 +109,20 @@ export async function propose(actor: Actor, operation: string, jobs: unknown[], 
 
 export async function decide(actor: Actor, id: string, selected: number[]) {
   const { member } = actor;
-  const batch = await prisma.$transaction(async tx => {
+  const { batch, created } = await prisma.$transaction(async tx => {
     await lockImports(tx, member.tenantId);
     const found = await tx.opportunityBatch.findFirst({ where: { id, membershipId: member.id } });
     if (!found) throw new NotFoundError();
     const reviewer = { ...actor, keyId: found.keyId };
     await authorize(tx, reviewer);
-    if (found.decidedAt) return found;
-    if (found.expiresAt <= new Date()) throw new ConflictError("Review expired.");
     const items = itemsOf(found);
+    if (found.decidedAt) {
+      if (items.some(i => (i.result === "created" && !selected.includes(i.index)) ||
+          (i.result === "dismissed" && selected.includes(i.index))))
+        throw new ConflictError("This review was already decided. Refresh to see the result.");
+      return { batch: found, created: false };
+    }
+    if (found.expiresAt <= new Date()) throw new ConflictError("Review expired.");
     if (selected.some(i => items[i]?.result !== "pending")) throw new ValidationError("Invalid selection.");
     const rows = await history(tx, member);
     const date = localDateTime(new Date(), member.user.timeZone ?? "UTC").date;
@@ -141,8 +152,9 @@ export async function decide(actor: Actor, id: string, selected: number[]) {
     }
     await recordImported(tx, member, added);
     await recordItems(tx, reviewer, "review", items);
-    return tx.opportunityBatch.update({ where: { id }, data: { decidedAt: new Date(), items } });
+    const batch = await tx.opportunityBatch.update({ where: { id }, data: { decidedAt: new Date(), items } });
+    return { batch, created: added.length > 0 };
   });
-  dispatchApplicationNotifications();
-  return publicBatch(batch);
+  if (created) dispatchApplicationNotifications();
+  return { result: publicBatch(batch), created };
 }

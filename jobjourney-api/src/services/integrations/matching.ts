@@ -5,17 +5,44 @@ import type { Member } from "./access";
 
 const normalize = (s?: string | null) => (s ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 
-// Store a usable listing URL, stripping secrets and known analytics only.
-// Provider-specific identifiers and hash routes must survive comparison.
-export function cleanUrl(value: string): string | null {
+const tracking = /^(utm_.*|gclid|fbclid|trk|trackingId|refId|gh_src|mc_cid|mc_eid)$/i;
+const sensitive = /token|session|password|secret|authorization|signature|api[-_]?key|^((x-amz-|x-goog-).*|auth|email|code|jwt|sig|key|sid|sso|credential|redirect_uri)$/i;
+const jobParameter = /^(id|job|job[-_]?id|job[-_]?key|currentJobId|jobListingId|jl|jk|vjk|gh_jid|posting[-_]?id|position[-_]?id|vacancy[-_]?id|requisition[-_]?id|req[-_]?id|lever[-_]?id|ashby_jid|lang|locale)$/i;
+
+// Keep routing parameters in the saved link. Be more restrictive when sending
+// existing links to a model. A previously pasted URL may contain private data.
+function cleanParams(params: URLSearchParams, forModel: boolean) {
+  for (const [key, value] of [...params]) {
+    if (tracking.test(key)) {
+      params.delete(key);
+    } else if (sensitive.test(key) || /@|:\/\//.test(value)) {
+      return false;
+    } else if (forModel && (!jobParameter.test(key) || !/^[\w.-]{1,200}$/.test(value))) {
+      params.delete(key);
+    }
+  }
+  return true;
+}
+
+// Withhold credential-bearing links instead of silently changing where they go.
+export function cleanUrl(value: string, forModel = false): string | null {
   try {
     const url = new URL(value);
-    if (!canonicalLink(value) || /^(localhost|.*\.local)$/i.test(url.hostname)) return null;
-    for (const k of [...url.searchParams.keys()]) {
-      if (/^(utm_.*|gclid|fbclid|trk|trackingId|refId|gh_src|access_token|token|session|email|code|signature|api_key)$/i.test(k))
-        url.searchParams.delete(k);
+    if (!canonicalLink(value) || url.hostname.endsWith(".") || !cleanParams(url.searchParams, forModel)) return null;
+    if (/^#!?\//.test(url.hash)) {
+      const [route, query] = url.hash.split(/\?(.*)/s);
+      if (/[@=#]/.test(decodeURIComponent(route.slice(1)))) return null;
+      if (query !== undefined) {
+        const params = new URLSearchParams(query);
+        if (!cleanParams(params, forModel)) return null;
+        url.hash = route + (params.size ? "?" + params.toString() : "");
+      }
+    } else if (!/^#(?:job|posting|position|vacancy)[-_]?\d+$/i.test(url.hash)) {
+      url.hash = "";
     }
-    return url.href;
+    if (/@|(?:^|\/)(?:login|password-reset|reset-password|unsubscribe|invite|auth)(?:\/|$)/i.test(decodeURIComponent(url.pathname)))
+      return null;
+    return url.href.length <= 2000 ? url.href : null;
   } catch { return null; }
 }
 
@@ -34,8 +61,8 @@ function postingKey(value?: string | null) {
   }
   url.searchParams.sort();
   url.pathname = url.pathname.replace(/\/+$/, "");
-  if (!/^#(!?\/|.*\d)/.test(url.hash)) url.hash = "";
-  if (!url.hash && !url.search && /\/(jobs?|careers?|apply|search|openings|positions)?$/i.test(url.pathname)) return null;
+  if (!url.hash && /\/(jobs?|careers?|apply|search|openings|positions)?$/i.test(url.pathname)
+      && ![...url.searchParams.keys()].some(k => jobParameter.test(k) && !/^(lang|locale)$/i.test(k))) return null;
   return url.href;
 }
 
